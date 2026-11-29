@@ -191,11 +191,11 @@ function homeTab() {
       <div class="choices">${v.choices.map(c => `<button class="choice" data-act="choose" data-i="${c.i}"><span>${esc(c.t)}</span></button>`).join("")}</div></div>`;
   }
   const mn = monthlyNet(g), sp = g.month === 0 || !g.lastSpend ? estSpend().total : spendTotal(g);
-  const flow = mn.net - sp;
+  const flow = g.lastFlow ? g.lastFlow.saved : mn.net - sp;
   h += `<div class="grid3">
     <div class="stat"><div class="k">Cash</div><div class="v">${fmt(g.m.cash + g.m.hysa)}</div></div>
     <div class="stat"><div class="k">Take-home/mo</div><div class="v">${fmt(mn.net)}</div></div>
-    <div class="stat"><div class="k">Left over</div><div class="v ${flow >= 0 ? "pos" : "neg"}">${fmt(flow)}</div></div></div>`;
+    <div class="stat"><div class="k">${g.lastFlow ? "Kept last mo" : "Left over"}</div><div class="v ${flow >= 0 ? "pos" : "neg"}">${fmt(flow)}</div></div></div>`;
   h += `<div class="rings">${ring(g.p.health, "Health", g.p.health < 40)}${ring(g.p.stress, "Stress", g.p.stress > 70)}${ring(g.p.happy, "Happy", g.p.happy < 35)}</div>`;
   if (g.job) h += `<h2>How hard you work</h2><div class="seg">${Object.entries(G.EFFORT).map(([k, e]) => `<button class="${g.life.effort === k ? "on" : ""}" data-act="effort" data-k="${k}">${e.name}</button>`).join("")}</div>
     <div class="tiny mute" style="margin-top:6px">${{ coast: "Fewer hours, slower promotions, more life.", steady: "A normal pace.", grind: "More hours, faster promotions, more stress and less health." }[g.life.effort]} About ${G.rankInfo(g).hours + G.EFFORT[g.life.effort].hours} hours a week.</div>`;
@@ -462,6 +462,7 @@ const ACT = {
     const flow = { gross, tax: Math.max(0, tax), k401: Math.max(0, k401), housing: s_.housing || 0, life: s_.lifestyle || 0, car: s_.car || 0, debt: s_.debt || 0, other: (s_.healthIns || 0) + (s_.kids || 0) + (s_.pets || 0) + (s_.parents || 0) + (s_.charity || 0) + (s_.advisor || 0) + extraExp };
     flow.saved = gross - flow.tax - flow.k401 - flow.housing - flow.life - flow.car - flow.debt - flow.other;
     recap = { title: `${MONTHS[(g.month + 11) % 12]} recap`, chips: diffChips(a, b), flow };
+    g.lastFlow = flow;
     (g.traitPop || []).forEach(tp => { const t = G.TRAITS[tp.t]; modalQ.push(`<div class="traitbig ${tp.gained ? "pop" : ""}">${t.icon}</div><div class="chip">${tp.gained ? "New trait" : "Trait lost"}</div><h3>${esc(t.name)}</h3><p>${esc(tp.gained ? t.desc : "This habit has faded.")}</p><button class="btn block" style="margin-top:14px" data-act="closemodal">${tp.gained ? "That's me now" : "OK"}</button>`); });
     g.traitPop = [];
     if (g.themeUp) { g.themeUp = false; toast(["", "You've moved up. The view changes.", "Serious money now. Welcome to the terminal.", "The penthouse."][g.theme]); }
