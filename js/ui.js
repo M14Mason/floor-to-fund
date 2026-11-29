@@ -133,7 +133,7 @@ function renderStart() {
 function render() {
   if (!g) return renderStart();
   document.body.className = "t" + g.theme;
-  if (g.ended) { app.innerHTML = renderEnding(); return; }
+  if (g.ended) { document.body.className = "t3"; app.innerHTML = renderEnding(); return; }
   const inboxN = g.inbox.length;
   const nw = G.netWorth(g);
   const prev = g.hist.length > 12 ? g.hist[g.hist.length - 13].nw : g.hist[0].nw;
@@ -228,7 +228,7 @@ function careerTab() {
   const shown = showAllJobs ? list : list.slice(0, 12);
   h += shown.map(({ c, f }) => {
     const rk = c.ranks[f.rank];
-    const pay = rk.base[1] ? `${fmt(rk.base[0] * g.E.wage)}+` : c.pay === "aum" ? "Fees" : c.pay === "commission" ? "Commission" : "Equity";
+    const pay = rk.base[1] ? `${fmt(rk.base[0] * g.E.wage)}+` : ({ aum: "Fees", commission: "Commission", daytrade: "Your P&L", creator: "Audience", founder: "Equity", politics: "Salary" })[c.pay] || "Varies";
     const applied = g.apps.some(a => a.careerId === c.id);
     return `<button class="jobrow ${f.p <= 0 ? "closed" : ""}" data-act="careerinfo" data-id="${c.id}">${oddsRing(f.p)}<div class="l"><b>${esc(c.name)}</b><div class="s">${applied ? "✓ Applied · " : ""}${esc(rk.t)}${f.notes.length ? " · " + esc(f.notes[0]) : ""}</div></div><div class="pay">${pay}</div></button>`;
   }).join("");
@@ -324,7 +324,9 @@ function lifeTab() {
     ${L.kids.length ? `<div class="hr"></div>${L.kids.map(k => `<div class="kv"><span>${esc(k.name)}</span><b>${Math.floor(k.ageM / 12)} yrs</b></div>`).join("")}` : ""}
     ${L.pets.length ? `<div class="kv"><span>Pets</span><b>${L.pets.map(x => esc(x.name)).join(", ")}</b></div>` : ""}
     <div class="hr"></div><div class="kv"><span>Mentor</span><b>${g.flags.mentor === 1 ? esc(g.npc.mentor) : "None"}</b></div><div class="kv"><span>Rival</span><b>${g.flags.rival ? esc(g.npc.rival) : "None yet"}</b></div></div>`;
-  if (g.side.length) h += `<h2>Side projects & obligations</h2><div class="card rows">${g.side.map(s => `<div class="r"><span>${esc(s.name)}</span><span class="num small">${s.kind === "biz" ? `+${fmt(s.income || 0)}/mo · worth ${fmt(s.value)}` : s.kind === "angel" ? `worth ${fmt(s.value)}` : s.kind === "expense" ? `-${fmt(s.cost)}/mo` : s.kind === "f529" ? `${fmt(s.value)} saved` : `+${fmt(s.income)}/mo`}</span></div>`).join("")}</div>`;
+  if (g.side.length) h += `<h2>Side projects & obligations</h2><div class="card rows">${g.side.map((s, i) => `<div class="r"><span>${esc(s.name)}${["biz", "income"].includes(s.kind) ? ` <button class="btn sm ghost" style="padding:2px 8px;font-size:11px" data-act="stopside" data-i="${i}">${s.kind === "biz" ? "Sell" : "Stop"}</button>` : ""}</span><span class="num small">${s.kind === "biz" ? `+${fmt(s.income || 0)}/mo · worth ${fmt(s.value)}` : s.kind === "angel" ? `worth ${fmt(s.value)}` : s.kind === "expense" ? `-${fmt(s.cost)}/mo` : s.kind === "f529" ? `${fmt(s.value)} saved` : `+${fmt(s.income)}/mo`}</span></div>`).join("")}</div>`;
+  h += `<h2>Side paths</h2>${G.SIDE_PATHS.map(sp => `<div class="card"><div class="opt"><div class="l"><b>${sp.name}</b><div class="tiny mute">${sp.desc}${sp.need(g) ? ` Needs ~${fmt(sp.need(g))}.` : ""}</div></div><button class="btn sm" data-act="side" data-id="${sp.id}" ${G.liquid(g) < sp.need(g) ? "disabled" : ""}>Start</button></div></div>`).join("")}`;
+  if (g.m.rentals.length) h += `<div class="card"><div class="kv"><span>Rental properties</span><b>${g.m.rentals.length} · equity ${fmt(G.rentalValue(g))}</b></div><div class="kv"><span>Last month's cash flow</span><b>${fmt(g.m.rentals.reduce((a, r) => a + (r.lastNet || 0), 0))}</b></div><button class="btn sm ghost" style="margin-top:8px" data-act="sellrentals">Sell all rentals</button></div>`;
   h += `<h2>Giving</h2><div class="card"><div class="kv"><span>Monthly charity</span><b>${fmt(L.charity)}</b></div><div class="flex" style="margin-top:8px"><button class="btn sm ghost" data-act="charity" data-d="-1">Less</button><button class="btn sm ghost" data-act="charity" data-d="1">More</button></div></div>`;
   h += `<h2>Game</h2><div class="card flex wrap"><button class="btn sm ghost" data-act="export">Copy save code</button><button class="btn sm ghost" data-act="import">Load save code</button><button class="btn sm ghost" data-act="newgame">New life</button></div>`;
   return h;
@@ -377,8 +379,8 @@ function renderEnding() {
       <div class="kv"><span>Family</span><b>${g.life.rel === "married" ? "Married" : g.life.rel === "divorced" ? "Divorced" : "Single"}${g.life.kids.length ? `, ${g.life.kids.length} kid${g.life.kids.length > 1 ? "s" : ""}` : ""}</b></div>
       <div class="kv"><span>Reputation</span><b>${Math.round(g.p.rep)}</b></div>
     </div>
-    <div class="card" style="text-align:left">${spark(g.hist.map(x => x.nw), "chart")}<div class="tiny mute center">Net worth over your life</div></div>
-    <div class="card" style="text-align:left"><b class="small">Career path</b>${g.history.slice().reverse().map(x => `<div class="logline"><span class="d">${G.START_YEAR + Math.floor(x.start / 12)}</span>${esc(x.title)}, ${esc(CAREER_BY_ID[x.careerId].name)}</div>`).join("")}</div>
+    ${g.hist.length > 6 ? `<div class="card" style="text-align:left">${spark(g.hist.map(x => x.nw), "chart")}<div class="tiny mute center">Net worth over your life</div></div>` : ""}
+    <div class="card" style="text-align:left"><b class="small">Career path</b>${g.history.length ? "" : '<div class="tiny mute">No jobs held.</div>'}${g.history.slice().reverse().map(x => `<div class="logline"><span class="d">${G.START_YEAR + Math.floor(x.start / 12)}</span>${esc(x.title)}, ${esc(CAREER_BY_ID[x.careerId].name)}</div>`).join("")}</div>
     <button class="btn block big" data-act="newgame">Live another life</button>
   </div>`;
 }
@@ -426,6 +428,9 @@ const ACT = {
   apply(d) { const r = G.apply(g, d.id); toast(r); modal = null; save(); render(); },
   jf(d) { jobFilter = d.k; render(); },
   budget() { budgetCheck(true); render(); },
+  side(d) { const r = G.startSide(g, d.id); toast(r); save(); render(); },
+  stopside(d) { if (!confirm("Are you sure?")) return; G.stopSide(g, +d.i); save(); render(); },
+  sellrentals() { if (!confirm("Sell all rentals? Agents and closing costs take about 6%.")) return; G.sellRentals(g); save(); render(); },
   morejobs() { showAllJobs = !showAllJobs; render(); },
   careerinfo(d) { modal = careerInfo(d.id); render(); },
   closemodal(d, el, ev) { if (ev && ev.target.closest("[data-stop]") && !ev.target.closest('[data-act="closemodal"]:not(.modal)')) return; modal = null; render(); },

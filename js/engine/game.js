@@ -1090,5 +1090,69 @@ export function retire(g) {
   return "Retired.";
 }
 
+// Side paths you can start yourself from the Life tab
+export const SIDE_PATHS = [
+  { id: "rental", name: "Buy a rental property", desc: "A duplex with 25% down. Rent covers the mortgage, barely. You're the landlord.", need: g => 120000 * g.E.cpi / 1.025 },
+  { id: "angel", name: "Angel invest $25k", desc: "Back a startup. Most go to zero. A few return 50x.", need: () => 25000 },
+  { id: "newsletter", name: "Start a paid newsletter", desc: "Write on weekends. Most never earn much. A few do.", need: () => 0 },
+  { id: "bizside", name: "Buy a small business (keep your job)", desc: "An SBA loan for 90%. A hired manager runs it for thinner margins.", need: g => 90000 * g.E.cpi / 1.025 },
+  { id: "tutor", name: "Tutor on weekends", desc: "Steady extra cash. Costs you your Saturdays.", need: () => 0 },
+];
+export function startSide(g, id) {
+  const rng = rngOf(g), cpi = g.E.cpi / 1.025;
+  const sp = SIDE_PATHS.find(x => x.id === id);
+  if (!sp) return "";
+  if (liquid(g) < sp.need(g)) return `You need about ${fmt(sp.need(g))} available first.`;
+  if (id === "rental") {
+    const v = g.E.homes[g.city] * 420000 * 1.025 * (CITIES[g.city].home / 600000) ** 0.6;
+    takeCash(g, v * 0.28);
+    const loan = v * 0.75, r = (g.E.mortgage + 0.75) / 1200;
+    g.m.rentals.push({ city: g.city, value: v, loan, rate: r * 12, loanPay: loan * r / (1 - Math.pow(1 + r, -360)), rent: v * 0.0068, lastIdx: g.E.homes[g.city] });
+    log(g, "money", `You buy a rental property in ${g.city} for ${fmt(v)}: 25% down plus closing costs, mortgage at ${(g.E.mortgage + 0.75).toFixed(2)}% (investment properties cost more to borrow for).`);
+    return "You're a landlord now.";
+  }
+  if (id === "angel") {
+    takeCash(g, 25000);
+    const a = g.side.find(x => x.kind === "angel");
+    if (a) { a.value += 25000; a.cost += 25000; } else g.side.push({ id: "angel", kind: "angel", name: "Angel investments", value: 25000, cost: 25000 });
+    log(g, "money", "You write a $25,000 check to a startup.");
+    return "Invested.";
+  }
+  if (id === "newsletter") {
+    if (g.side.some(x => x.id === "news")) return "You already write one.";
+    g.side.push({ id: "news", kind: "income", name: "Paid newsletter", income: 150 * cpi, cap: rng.float(800, 5000) * (rng.chance(0.1) ? 5 : 1) * cpi, grow: 0.06, vol: 0.2, stress: 0.5 });
+    log(g, "life", "You launch a paid newsletter.");
+    return "Launched.";
+  }
+  if (id === "tutor") {
+    if (g.side.some(x => x.id === "tutor2")) return "You already tutor.";
+    g.side.push({ id: "tutor2", kind: "income", name: "Weekend tutoring", income: 700 * cpi, vol: 0.1, stress: 0.4 });
+    return "You start tutoring on Saturdays.";
+  }
+  if (id === "bizside") {
+    if (g.side.some(x => x.kind === "biz")) return "You already own a business.";
+    const price_ = roundTo(rng.float(500000, 900000) * g.E.cpi, 5000);
+    takeCash(g, price_ * 0.1);
+    g.m.debt.other.push({ name: "SBA business loan", bal: price_ * 0.9, rate: g.E.fedRate / 100 + 0.0575, pay: Math.round(price_ * 0.9 * 0.0118) });
+    const type = rng.pick(["car wash", "laundromat", "landscaping company", "self-storage facility", "pest control company"]);
+    g.side.push({ id: "biz", name: `Your ${type}`, kind: "biz", value: price_, revenue: price_ * 0.075, margin: 0.17, type });
+    log(g, "money", `You buy a ${type} for ${fmt(price_)} with an SBA loan and hire a manager.`);
+    return "You own a business.";
+  }
+  return "";
+}
+export function stopSide(g, idx) {
+  const s_ = g.side[idx]; if (!s_) return;
+  if (s_.kind === "biz") { const loan = g.m.debt.other.filter(d => /SBA|Expansion/.test(d.name)).reduce((a, d) => a + d.bal, 0); g.m.debt.other = g.m.debt.other.filter(d => !/SBA|Expansion/.test(d.name)); const price_ = s_.revenue * 12 * s_.margin * 4; g.m.cash += price_ - loan; g.ytd.gains += Math.max(0, price_ - s_.value * 0.8); log(g, "money", `You sell ${s_.name} for ${fmt(price_)}.`); }
+  else if (s_.kind === "angel") { log(g, "money", "Angel stakes are illiquid. You hold them until the companies sell or fail."); return; }
+  else log(g, "life", `You stop: ${s_.name}.`);
+  g.side.splice(idx, 1);
+}
+export function sellRentals(g) {
+  let net = 0; g.m.rentals.forEach(r => { net += r.value * 0.94 - r.loan; g.ytd.gains += Math.max(0, r.value * 0.94 - r.value * 0.8); });
+  g.m.rentals = []; g.m.cash += net;
+  log(g, "money", `You sell your rental properties and net ${fmt(net)} before taxes.`);
+}
+
 export function save(g) { return JSON.stringify(g); }
 export function load(s) { return JSON.parse(s); }
