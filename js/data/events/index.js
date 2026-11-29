@@ -11,7 +11,10 @@ import world from "./world.js";
 import story from "./story.js";
 import generators from "./generators.js";
 import extra from "./extra.js";
+import careers2 from "./careers2.js";
+import more from "./more.js";
+import gen2 from "./gen2.js";
 
-export const ALL_EVENTS = [...early, ...work, ...banking, ...buyside, ...wealth, ...corporate, ...other, ...money, ...life, ...world, ...story, ...generators, ...extra];
+export const ALL_EVENTS = [...early, ...work, ...banking, ...buyside, ...wealth, ...corporate, ...other, ...money, ...life, ...world, ...story, ...generators, ...extra, ...careers2, ...more, ...gen2];
 const ids = new Set();
 for (const e of ALL_EVENTS) { if (ids.has(e.id)) console.warn("duplicate event id", e.id); ids.add(e.id); }

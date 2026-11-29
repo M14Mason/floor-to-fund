@@ -81,7 +81,7 @@ export default [
     title: "You found something",
     text: "You discover {firm} has been overcharging clients on fees for years, quietly, about $200M total.",
     choices: [
-      { t: "Report it to the SEC whistleblower program", fx: (g, h) => { h.stat("ethics", 10); const award = h.chance(0.5) ? h.k(200e6 * h.between(0.1, 0.3) * 0.3) : 0; if (award) { h.gain(award); h.fire("Left after whistleblowing", "You leave the firm."); h.stat("rep", 5); return `Two years later the SEC fines the firm. Whistleblowers can get 10 to 30% of sanctions over $1M. Your award: ${h.fmt(award)}.`; } h.perf(-10); return "The case drags on. You're frozen out at work, though retaliation is illegal."; } },
+      { t: "Report it to the SEC whistleblower program", fx: (g, h) => { h.stat("ethics", 10); const award = h.chance(0.25) ? h.k(h.between(5e6, 120e6) * h.between(0.1, 0.3)) : 0; if (award) { h.gain(award); h.fire("Left after whistleblowing", "You leave the firm."); h.stat("rep", 5); return `Two years later the SEC fines the firm. Whistleblowers can get 10 to 30% of sanctions over $1M. Your award: ${h.fmt(award)}.`; } h.perf(-10); return "The case drags on. You're frozen out at work, though retaliation is illegal."; } },
       { t: "Raise it internally", fx: (g, h) => { h.stat("ethics", 4); if (h.chance(0.4)) { h.stat("rep", 4); return "Compliance fixes it and refunds clients."; } h.perf(-5); return "It goes nowhere. You start to wonder about your firm."; } },
       { t: "Keep quiet", fx: (g, h) => { h.stat("ethics", -6); return "Not your problem. Except it is."; } },
     ] },

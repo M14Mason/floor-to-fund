@@ -143,6 +143,7 @@ export function jobFit(g, c, opts = {}) {
   const cycHit = 1 - (1 - hiring) * Math.min(1.5, c.cyc);
   p *= cycHit;
   if (cycHit < 0.7) notes.push("Hiring is frozen in this economy");
+  if (c.id === "daytrader" && g.m.cash + g.m.hysa < 30000) return { p: 0, rank: 0, notes: ["You need at least $30k in cash to trade"] };
   if (c.id === "smallbiz" && !g.side.some(s => s.kind === "biz") && liquid(g) < 60000 * g.E.cpi) return { p: 0, rank: 0, notes: [`Needs about ${fmt(60000 * g.E.cpi)} cash for the 10% down payment an SBA loan requires`] };
   if (c.special && c.id !== "politics") return { p: 1, rank: 0, notes: ["You can start this any time"] };
   if (c.gradReq && !hasCred(g, c.gradReq)) return { p: 0, rank: 0, notes: [`Requires a ${CREDENTIALS[c.gradReq].name}`] };
@@ -557,6 +558,29 @@ function workMonth(g, rng) {
       if (j.ytdPnl < -j.book * 0.07) { log(g, "career", `Your book is down ${fmt(-j.ytdPnl)} this year, past the 7% stop. Risk shuts you down and you are let go the same afternoon.`); endJob(g, "Stopped out"); g.flags.uiMonths = 6; return; }
     }
   } else if (c.pay === "founder") gross = j.salary / 12;
+  else if (c.pay === "daytrade") {
+    // trading capital is your cash. Fees, spreads and overtrading give most people a negative edge.
+    const capital = Math.max(0, g.m.cash);
+    const edge = (g.p.skills.analysis - 60) / 2500 + (g.p.skills.composure - 60) / 3500 - 0.006 + (g.life.effort === "grind" ? 0.001 : 0);
+    const r = rng.normal(edge, 0.075) + E.eqLast * 0.6;
+    const pnl = capital * clamp(r, -0.45, 0.6);
+    g.m.cash += pnl; g.ytd.other += pnl; j.ytdPnl += pnl;
+    j.perf = clamp(j.perf + r * 120, 0, 100);
+    j.lastPnl = pnl;
+    if (capital < 5000) { log(g, "career", "Your trading account is nearly empty. You stop day trading."); endJob(g, "Blew up account"); return; }
+    if (j.mInRank >= 36 && j.perf > 60 && j.rank < 2) { j.rank++; j.mInRank = 0; log(g, "career", "Three years in and still profitable. That puts you in a small minority of day traders."); }
+  } else if (c.pay === "creator") {
+    j.followers = j.followers || 800;
+    const mult = (g.life.effort === "grind" ? 1.5 : g.life.effort === "coast" ? 0.5 : 1) * (0.5 + g.p.skills.sales / 100 + g.p.rep / 300);
+    let gr = rng.normal(0.025 * mult, 0.07);
+    if (rng.chance(0.03)) { gr += rng.float(0.5, 2.5); log(g, "career", "One of your videos goes viral. Your audience jumps overnight."); }
+    j.followers = Math.max(100, j.followers * (1 + Math.max(-0.08, gr)));
+    gross = j.followers * 0.003 + (j.followers > 50000 ? j.followers * 0.012 : 0) + (j.followers > 500000 ? j.followers * 0.01 : 0);
+    gross *= g.E.cpi / 1.025 * ({ recession: 0.7, crisis: 0.6, boom: 1.15, bubble: 1.25 }[E.regime] || 1);
+    const th = [10000, 100000, 1000000];
+    if (j.rank < 3 && j.followers >= th[j.rank]) { j.rank++; j.mInRank = 0; log(g, "career", `You pass ${th[j.rank - 1].toLocaleString()} followers.`); g.p.rep += 3; }
+    j.perf = clamp(50 + gr * 300, 0, 100);
+  }
 
   g.ytd.wages += gross;
   g.m.cash += gross;
