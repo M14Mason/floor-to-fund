@@ -1,0 +1,95 @@
+// Wealth management, RIAs, insurance, actuaries, athlete advisors.
+const WM = ["wealth", "ria", "sportsagent"];
+export default [
+  { id: "wm_cold_calls", cat: "career", careers: ["wealth", "insurance"], w: 4, maxAge: 32, when: g => g.job.rank === 0,
+    title: "Dialing for dollars",
+    text: "Your manager hands you a list of 200 local business owners and says: \"Make 100 calls a day. Somebody will say yes.\"",
+    choices: [
+      { t: "Make the calls", fx: (g, h) => { h.skill("sales", 5); h.stat("stress", 4); const add = h.chance(0.4) ? h.k(h.between(0.5, 2.5) * 1e6) : 0; if (g.job.careerId === "wealth") { g.job.aum += add; g.job.clients += add ? 1 : 0; } return add ? `194 hang-ups, 5 voicemails, 1 dentist with ${h.fmt(add)} to invest. Sales is a numbers game.` : "Mostly hang-ups. Rejection gets easier."; } },
+      { t: "Work your personal network instead", fx: (g, h) => { h.stat("network", -2); const add = h.k(h.between(0.2, 1.5) * 1e6 * (g.p.network / 30)); if (g.job.careerId === "wealth") g.job.aum += add; return `Your uncle and two friends' parents become clients: ${h.fmt(add)}. Your next family reunion is awkward.`; } },
+    ] },
+  { id: "wm_client", cat: "career", careers: WM, w: 4, repeat: 12, gap: 3, ctx: (g, h) => {
+      const types = [
+        ["retiree", "a retired couple with $2.4M who are terrified of losing it", 2.4e6],
+        ["founder", "a tech founder who just sold a company for $18M and wants crypto", 18e6],
+        ["widow", "a recently widowed woman whose late husband handled all the money", 3.1e6],
+        ["doctor", "a surgeon earning $900k a year with $40k in savings", 0.04e6],
+        ["heir", "a 26-year-old who just inherited $6M and wants a Lamborghini", 6e6],
+        ["owner", "a plumbing company owner selling his business for $9M", 9e6],
+        ["athlete", "a rookie point guard with a $30M contract and 14 relatives asking for money", 30e6],
+        ["exec", "a pharma executive with $5M of concentrated company stock", 5e6],
+        ["divorcee", "a client in a messy divorce who wants to hide assets", 4e6],
+        ["teacher", "a retired teacher with a pension and $600k in a 403(b)", 0.6e6],
+        ["lottery", "a lottery winner with $41M after taxes", 41e6],
+        ["couple", "a dual-income couple saving for three kids' college", 1.1e6],
+      ];
+      const t = h.pick(types); return { kind: t[0], desc: t[1], amt: t[2], name: h.person() };
+    }, key: c => c.kind,
+    title: "New client: {name}",
+    text: "Meeting with {name}: {desc}.",
+    choices: [
+      { t: "Build a boring, diversified plan", fx: (g, h, c) => { const win = h.chance(0.65 + g.p.skills.sales / 300); if (win) { g.job.aum += c.amt * 0.8; g.job.clients++; h.stat("ethics", 1); } return win ? `They sign. Low-cost funds, the right accounts, a cash cushion for bad years. ${h.fmt(c.amt * 0.8)} of new assets.` : "They go with someone who promised more excitement."; } },
+      { t: "Give them what they ask for", fx: (g, h, c) => { g.job.aum += c.amt; g.job.clients++; const bad = h.chance(0.5); if (bad) { g.job.aum -= c.amt * 0.7; h.stat("rep", -3); } h.stat("ethics", -2); return bad ? "They sign. A year later, the risky bets go bad and they leave, angry." : "They sign and are happy. For now."; } },
+      { t: "Refer them elsewhere, not a fit", if: (g, h, c) => c.kind === "divorcee", fx: (g, h) => { h.stat("ethics", 4); return "Helping hide marital assets is fraud. You pass."; } },
+    ] },
+  { id: "wm_market_panic_calls", cat: "career", careers: WM, w: 5, when: g => g.E.drawdown < -0.2,
+    title: "Your phone won't stop ringing",
+    text: (c, g, h) => `The market is down ${Math.round(-g.E.drawdown * 100)}%. Forty clients call in two days. Half want to sell everything.`,
+    choices: [
+      { t: "Talk every client off the ledge", fx: (g, h) => { h.stat("stress", 8); h.skill("composure", 5); h.stat("rep", 5); h.perf(5); return "You return every call. Clients who stay invested recover. Clients remember who called them during the crash."; } },
+      { t: "Let them sell if they want", fx: (g, h) => { g.job.aum *= 0.85; return "Several sell near the bottom and miss the recovery. Some blame you later."; } },
+    ] },
+  { id: "wm_annuity_push", cat: "career", careers: ["wealth", "insurance"], w: 2,
+    title: "Product of the month",
+    text: "Your firm is pushing a complex annuity that pays you a 7% commission. It has a 10-year surrender charge and fees of 3% a year. It's right for very few clients.",
+    choices: [
+      { t: "Sell it only where it fits", fx: (g, h) => { h.stat("ethics", 3); return "You sell two, to people who need guaranteed income. Your manager wanted twenty."; } },
+      { t: "Push it to everyone", fx: (g, h) => { h.income_(h.k(30000 * h.cpi())); h.stat("ethics", -7); g.flags.misSold = g.month; return "Big commission checks. Regulators fine firms for exactly this."; } },
+    ] },
+  { id: "wm_missold", cat: "career", w: 5, when: g => g.flags.misSold && g.month - g.flags.misSold > 14,
+    title: "FINRA complaint",
+    text: "A client filed an arbitration claim saying the annuity you sold was unsuitable. It will show up on your public BrokerCheck record.",
+    choices: [{ t: "Settle", fx: (g, h) => { g.flags.misSold = 0; h.money(-h.k(45000 * h.cpi())); h.stat("rep", -6); return "You settle. The disclosure stays on your record forever, where every future client can look it up."; } }] },
+  { id: "wm_breakaway", cat: "career", careers: ["wealth"], minAge: 30, w: 4, when: g => g.job.aum > 100e6,
+    title: "Break away?",
+    text: (c, g, h) => `You manage ${h.fmt(g.job.aum)}. Your firm keeps about 60% of the fees your clients pay. Independent advisors keep nearly all of it, but pay their own costs. Your contract has a non-solicit clause, so leaving gets messy.`,
+    choices: [
+      { t: "Go independent", fx: (g, h) => { g.flags.portableAum = g.job.aum * h.between(0.6, 0.85); g.offers.push({ id: "o_ria" + g.month, careerId: "ria", rank: 0, city: g.city, firm: "your own RIA", salary: 0, expires: g.month + 3, src: "Your decision" }); return `Accept the RIA offer to leave. Estimates say ${h.fmt(g.flags.portableAum)} of clients will follow you.`; } },
+      { t: "Stay for the brand and support", fx: () => "Some advisors value the brand, the tech and the compliance team. Many don't." },
+    ] },
+  { id: "wm_retention_bonus", cat: "career", careers: ["wealth"], minAge: 30, w: 2, when: g => g.job.aum > 60e6,
+    title: "Recruiting deal",
+    text: (c, g, h) => `A rival firm offers you an upfront check of ${h.fmt(g.job.salary * 2.5)} to move your book. It's structured as a 9-year forgivable loan: leave early and you pay it back.`,
+    choices: [
+      { t: "Take the deal and move", fx: (g, h) => { const amt = h.k(Math.max(h.salary, g.job.aum * 0.0095 * 0.4) * 2.5); h.income_(amt); g.job.firm = h.pick(["UBX Wealth", "Merrill Lane", "Raymond Jamison"]); g.job.aum *= 0.8; return `${h.fmt(amt)} up front, taxed as income. About 20% of your clients don't follow. The golden handcuffs are on for 9 years.`; } },
+      { t: "Decline", fx: () => "You stay. Your firm hears about it and suddenly invites you to the president's club trip." },
+    ] },
+  { id: "wm_succession", cat: "career", careers: WM, minAge: 50, w: 3, when: g => g.job.aum > 80e6,
+    title: "Selling your book",
+    text: (c, g, h) => `A younger advisor offers to buy your client relationships when you retire, at about 2.5x the yearly fees, paid over five years.`,
+    choices: [
+      { t: "Sell and retire", fx: (g, h) => { const price = g.job.aum * 0.0095 * 2.5 * (g.job.careerId === "ria" ? 1 : 0.5); h.gain(price); h.fire("Sold book", "You sell your book and step away."); return `You sell for ${h.fmt(price)}. Decades of relationships, turned into one check.`; } },
+      { t: "Not yet", fx: () => "You keep going." },
+    ] },
+  { id: "ins_agent_quit", cat: "career", careers: ["insurance"], w: 3, maxAge: 35, when: g => g.job.mAtFirm < 12,
+    title: "Warm market exhausted",
+    text: "You've sold policies to your parents, your cousins and three college friends. Now you need strangers.",
+    choices: [
+      { t: "Buy leads and grind", fx: (g, h) => { h.money(-h.r(800 * h.cpi())); h.skill("sales", 5); return "Leads cost money and most are bad. You get better at closing."; } },
+      { t: "Quit like most new agents do", fx: (g, h) => { h.fire("Quit", "You quit insurance sales. Most new agents don't last two years."); return ""; } },
+    ] },
+  { id: "act_exam_season", cat: "career", careers: ["actuary"], w: 3,
+    title: "Exam season",
+    text: "Your company gives you paid study hours for actuarial exams. The next exam has a 45% pass rate. Your friends want you at a lake house that weekend.",
+    choices: [
+      { t: "Study", fx: (g, h) => { h.skill("analysis", 4); h.perf(3); if (!g.p.studying && !h.cred("asa")) { g.p.studying = { id: "asa", left: 20, total: 20 }; } return "You study. Actuaries spend years of weekends like this. The payoff is one of the safest careers there is."; } },
+      { t: "Go to the lake", fx: (g, h) => { h.stat("happy", 4); return "Great weekend. The exam is in six months either way."; } },
+    ] },
+  { id: "sa_athlete_spend", cat: "career", careers: ["sportsagent"], w: 4, repeat: 4, gap: 8, ctx: (g, h) => ({ ath: h.person(), sport: h.pick(["NBA", "NFL", "MLB", "NHL", "MLS"]) }), key: c => c.ath,
+    title: "{ath} wants a jet",
+    text: "{ath}, your {sport} client, wants to buy a private jet. His career will likely last four more years, and his contract is not fully guaranteed.",
+    choices: [
+      { t: "Say no, firmly, with math", fx: (g, h) => { const ok = h.chance(0.55); h.stat("rep", ok ? 4 : -2); if (!ok) g.job.aum *= 0.93; return ok ? "He listens. He'll be one of the ones who's fine at 40." : "He fires you and buys the jet. Many pro athletes face money trouble within a few years of retiring."; } },
+      { t: "Negotiate to a fractional jet card", fx: (g, h) => { h.stat("rep", 2); return "A compromise. He flies private sometimes and still has a future."; } },
+    ] },
+];
