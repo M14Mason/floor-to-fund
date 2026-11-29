@@ -119,6 +119,7 @@ export function homeValue(g) { return g.m.home ? g.m.home.value : 0; }
 export function rentalValue(g) { return g.m.rentals.reduce((a, r) => a + r.value, 0) - g.m.rentals.reduce((a, r) => a + r.loan, 0); }
 export function equityValue(g) {
   const e = g.m.equity; if (!e) return 0;
+  if (e.kind === "options") return e.value * e.own * clamp((g.month - e.vestStart - 12) / 36 + (g.month - e.vestStart >= 12 ? 0.25 : 0), 0, 1) * 0.3; // vested only, heavily discounted: private and illiquid
   return e.value * e.own * (e.liquid ? 1 : 0.5);
 }
 export function sideValue(g) { return g.side.reduce((a, s) => a + (s.value || 0), 0); }
@@ -170,6 +171,8 @@ export function jobFit(g, c, opts = {}) {
     if (g.p.gpa < 3.5 && c.school >= 1) p *= 0.75;
   }
   p += xoBonus + Math.min(0.25, tagYrs * 0.05) + Math.min(0.2, sameExp * 0.08);
+  const SEL = { hf: 0.35, pe: 0.4, quant: 0.3, boutique: 0.5, vc: 0.3, ib: 0.65, consult: 0.55, family: 0.5, prop: 0.5, law: 0.75, fed: 0.6, crypto: 0.6, redev: 0.6 };
+  if (SEL[c.id] && sameExp < 1) { p *= SEL[c.id] + Math.min(0.4, xoBonus); if (SEL[c.id] < 0.5) notes.push("Extremely selective"); }
   p += (g.p.network - 20) / 300 + (g.p.rep - 20) / 300;
   if (c.tags.includes("markets") || c.tags.includes("analysis")) p += (g.p.skills.analysis - 40) / 400;
   if (c.tags.includes("sales")) p += (g.p.skills.sales - 40) / 400;
@@ -958,8 +961,8 @@ function yearEnd(g, rng) {
     const maxRank = c.ranks.length - 1;
     const needMonths = rk.years * 12;
     const reqOk = !(c.ranks[j.rank + 1]?.req) || hasCred(g, c.ranks[j.rank + 1].req);
-    if (j.rank < maxRank && j.mInRank >= needMonths - 2 && j.perf >= 58 && reqOk && c.pay !== "politics" && c.id !== "founder") {
-      const pPromo = clamp(0.45 + (j.perf - 58) / 60 + g.p.rep / 400 + (g.flags.mentorActive ? 0.1 : 0) - (j.rank >= maxRank - 1 ? 0.25 : 0), 0.05, 0.95);
+    if (j.rank < maxRank && j.mInRank >= needMonths - 2 && j.perf >= 48 && reqOk && c.pay !== "politics" && c.id !== "founder") {
+      const pPromo = clamp(0.32 + (j.perf - 48) / 45 + g.p.rep / 400 + (g.flags.mentorActive ? 0.1 : 0) + Math.max(0, j.mInRank - needMonths) / 60 - (j.rank >= maxRank - 1 ? 0.2 : 0), 0.05, 0.95);
       if (rng.chance(pPromo)) promote(g, rng);
       else log(g, "career", `Review: ${review}. Promotion passed over this year. "${rng.pick(["Next year is your year.", "It's a numbers thing, not a you thing.", "We need to see more leadership.", "The committee wanted one more cycle."])}"`);
     } else if (j.rank < maxRank && !reqOk && j.mInRank >= needMonths) {

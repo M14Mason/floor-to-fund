@@ -9,7 +9,7 @@ import { fmt, pct, MONTHS, clamp } from "./engine/util.js";
 
 const SAVE_KEY = "ftf_save_v1";
 const app = document.getElementById("app");
-let g = null, tab = "home", result = null, modal = null, jobFilter = "open", toastT = null;
+let g = null, tab = "home", result = null, modal = null, jobFilter = "open", toastT = null, showAllJobs = false;
 const setup = { name: "", school: 1, degree: "finance", city: "New York", step: 0 };
 
 // ------------------------------------------------------------------ persistence
@@ -29,13 +29,59 @@ const ICONS = {
 };
 const icon = k => `<svg viewBox="0 0 24 24">${ICONS[k]}</svg>`;
 function bar(v, bad) { return `<div class="bar ${bad ? "bad" : ""}"><i style="width:${clamp(v, 0, 100)}%"></i></div>`; }
+const prand = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+function ring(v, label, bad) {
+  const r = 15, C = 2 * Math.PI * r, f = clamp(v, 0, 100) / 100;
+  return `<div class="ring"><svg viewBox="0 0 38 38"><circle cx="19" cy="19" r="${r}" fill="none" stroke="var(--chip)" stroke-width="4.5"/><circle cx="19" cy="19" r="${r}" fill="none" stroke="${bad ? "var(--neg)" : "var(--acc)"}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${C * f} ${C}" style="transition:stroke-dasharray .6s"/></svg><div><div class="rv">${Math.round(v)}</div><div class="rk">${label}</div></div></div>`;
+}
+function oddsRing(p) {
+  const r = 18, C = 2 * Math.PI * r;
+  return `<div class="odds"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--chip)" stroke-width="4"/>${p > 0 ? `<circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--acc)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C * p} ${C}"/>` : ""}</svg><span>${p > 0 ? Math.round(p * 100) + "%" : "—"}</span></div>`;
+}
+// Procedural city: towers with lit windows. seed shifts the skyline.
+function city(w, h, n, seed, win, body = "var(--ink)", op = 0.12) {
+  let out = "", x = 0;
+  for (let i = 0; i < n && x < w; i++) {
+    const bw = 18 + prand(seed + i) * 30, bh = h * (0.25 + prand(seed + i * 3.1) * 0.72);
+    out += `<rect x="${x.toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${body}" opacity="${(op + prand(seed + i * 7) * op).toFixed(2)}"/>`;
+    if (prand(seed + i * 5) > 0.55) out += `<rect x="${(x + bw / 2 - 0.7).toFixed(1)}" y="${(h - bh - 10).toFixed(1)}" width="1.4" height="10" fill="${body}" opacity="${op * 2}"/>`;
+    if (win) for (let yy = h - bh + 6; yy < h - 4; yy += 7) for (let xx = x + 4; xx < x + bw - 4; xx += 6) if (prand(xx * 3 + yy * 7 + seed) > 0.72) out += `<rect class="${prand(xx + yy) > 0.93 ? "win" : ""}" x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" width="2.2" height="3" fill="${win}" opacity="${(0.35 + prand(xx + yy * 2) * 0.6).toFixed(2)}"/>`;
+    x += bw + 2 + prand(seed + i * 11) * 4;
+  }
+  return out;
+}
+function scene(t) {
+  const w = 520, h = 110;
+  if (t === 0) { // cubicle: ceiling lights and partitions
+    let s = ""; for (let i = 0; i < 6; i++) s += `<rect x="${20 + i * 85}" y="6" width="50" height="4" rx="2" fill="var(--acc)" opacity=".25"/>`;
+    for (let i = 0; i < 9; i++) s += `<rect x="${i * 60}" y="${62 + prand(i) * 10}" width="54" height="${48 - prand(i) * 10}" rx="3" fill="var(--ink)" opacity=".06"/><rect x="${i * 60 + 16}" y="${50 + prand(i) * 10}" width="22" height="14" rx="2" fill="var(--ink)" opacity=".08"/>`;
+    return `<svg class="scene" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice">${s}</svg>`;
+  }
+  if (t === 2) { // terminal: grid and candles
+    let s = ""; for (let x = 0; x < w; x += 26) s += `<line x1="${x}" y1="0" x2="${x}" y2="${h}" stroke="var(--acc)" opacity=".06"/>`;
+    for (let y = 0; y < h; y += 22) s += `<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="var(--acc)" opacity=".06"/>`;
+    let px = 70; for (let i = 0; i < 40; i++) { const o = px, c = px + (prand(i * 3) - 0.47) * 14; const hi = Math.max(o, c) + prand(i) * 6, lo = Math.min(o, c) - prand(i + 9) * 6; const up = c >= o; const x = 8 + i * 13; s += `<line x1="${x}" x2="${x}" y1="${h - hi}" y2="${h - lo}" stroke="${up ? "var(--pos)" : "var(--neg)"}" opacity=".5"/><rect x="${x - 3}" y="${h - Math.max(o, c)}" width="6" height="${Math.max(1.5, Math.abs(c - o))}" fill="${up ? "var(--pos)" : "var(--neg)"}" opacity=".45"/>`; px = c; }
+    return `<svg class="scene" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice">${s}</svg>`;
+  }
+  const win = t === 3 ? "#f0dcae" : "#9fd8ff";
+  return `<svg class="scene" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice">${t === 3 ? `<circle cx="430" cy="26" r="12" fill="#f0dcae" opacity=".35"/>` : ""}${city(w, h, 40, t * 17 + 3, win, t === 3 ? "#3a3020" : "#8fb3ff", t === 3 ? 0.35 : 0.13)}</svg>`;
+}
+function ticker() {
+  const st = Object.values(g.E.stocks).filter(s => s.alive);
+  const items = [["MKT", g.E.eq, g.E.eqLast], ["10Y", g.E.y10, null], ["FED", g.E.fedRate, null], ...st.map(s => [s.tk, s.price, s.last])];
+  const html = items.map(([k, v, c]) => `<span><b>${k}</b>${typeof v === "number" ? (k === "10Y" || k === "FED" ? v.toFixed(2) + "%" : v.toFixed(2)) : v}${c != null ? ` <i class="${c >= 0 ? "pos" : "neg"}" style="font-style:normal">${c >= 0 ? "▲" : "▼"}${Math.abs(c * 100).toFixed(1)}%</i>` : ""}</span>`).join("");
+  return `<div class="ticker"><div class="tk">${html}</div></div>`;
+}
+const CAT_ICON = { career: ICONS.career, money: ICONS.money, life: ICONS.life, world: ICONS.world, ethics: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/>', story: '<path d="M4 5h7v14H4zM13 5h7v14h-7z"/>' };
 function spark(vals, cls = "spark", color = "var(--acc)") {
   if (!vals || vals.length < 2) return `<svg class="${cls}"></svg>`;
   const w = 300, h = cls === "chart" ? 140 : 56;
   const mn = Math.min(...vals), mx = Math.max(...vals), rg = mx - mn || 1;
   const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * w},${h - 4 - ((v - mn) / rg) * (h - 8)}`).join(" ");
   const zero = mn < 0 && mx > 0 ? `<line x1="0" x2="${w}" y1="${h - 4 - ((0 - mn) / rg) * (h - 8)}" y2="${h - 4 - ((0 - mn) / rg) * (h - 8)}" stroke="var(--line)" stroke-dasharray="3 3"/>` : "";
-  return `<svg class="${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${zero}<polyline points="0,${h} ${pts} ${w},${h}" fill="${color}" opacity=".10"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  const gid = "gr" + cls + vals.length;
+  const last = vals[vals.length - 1], ly = h - 4 - ((last - mn) / rg) * (h - 8);
+  return `<svg class="${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".32"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>${zero}<polygon points="0,${h} ${pts} ${w},${h}" fill="url(#${gid})"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="${w}" cy="${ly}" r="3.5" fill="${color}" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function monthlyNet(g) {
   const inc = G.annualIncome(g);
@@ -56,17 +102,20 @@ function renderStart() {
   const saved = loadSave();
   if (setup.step === 0) {
     app.innerHTML = `<div class="title-screen">
-      ${skyline(18)}
-      <h1 class="logo">Floor <span>to</span> Fund</h1>
-      <div class="sub">A life in money. Age 22 to whenever you stop. Every choice compounds.</div>
-      ${saved && !saved.ended ? `<button class="btn block big" data-act="continue">Continue: ${esc(saved.p.name)}, ${Math.floor(saved.p.ageM / 12)}</button><div style="height:10px"></div>` : ""}
-      <button class="btn ${saved && !saved.ended ? "ghost" : ""} block big" data-act="setup1">New life</button>
-      <div class="tiny mute center" style="margin-top:26px">${CAREERS.length} careers · ${CAREERS.reduce((a, c) => a + c.ranks.length, 0)} pay grades · ${EVENT_COUNT} event types remixed so nothing repeats</div>
+      <div class="glow"></div>
+      <svg class="city" viewBox="0 0 520 300" preserveAspectRatio="xMidYMax slice"><circle cx="410" cy="60" r="22" fill="#f0dcae" opacity=".5"/>${city(520, 300, 30, 91, null, "#2a2318", 0.5)}${city(520, 300, 36, 7, "#f0dcae", "#15120c", 0.9)}</svg>
+      <h1 class="logo">Floor <span>to</span><br>Fund</h1>
+      <div class="sub">A whole life in money. Start at 22 with a degree and a loan. Every choice compounds.</div>
+      ${saved && !saved.ended ? `<button class="btn block big" data-act="continue">Continue · ${esc(saved.p.name)}, ${Math.floor(saved.p.ageM / 12)}</button><div style="height:10px"></div>` : ""}
+      <button class="btn ${saved && !saved.ended ? "ghost" : ""} block big" data-act="setup1">Begin a new life</button>
+      <div class="statsline"><div><b>${CAREERS.length}</b><span>Careers</span></div><div><b>${CAREERS.reduce((a, c) => a + c.ranks.length, 0)}</b><span>Pay grades</span></div><div><b>${EVENT_COUNT}</b><span>Event types</span></div></div>
     </div>`;
     return;
   }
-  app.innerHTML = `<div class="pad" style="padding-top:calc(24px + var(--safe-t))">
-    <h1 class="logo" style="font-size:30px">Who are you?</h1>
+  document.body.className = "t0";
+  app.innerHTML = `<div class="setup">
+    <div class="chip">Age 22 · Graduation day</div>
+    <h1 class="logo" style="font-size:44px;color:var(--ink)">Who are <span>you?</span></h1>
     <label class="lab">Name</label><input type="text" id="nm" value="${esc(setup.name)}" placeholder="Your name" maxlength="28">
     <label class="lab">School</label>
     <div class="pick">${SCHOOLS.map((s, i) => `<button class="${setup.school === i ? "on" : ""}" data-act="school" data-i="${i}"><b>${s.name}</b> <span class="mute small">· ${fmt(s.debt)} in loans</span><div class="small mute">${s.desc}</div></button>`).join("")}</div>
@@ -91,9 +140,13 @@ function render() {
   const dNW = nw - prev;
   app.innerHTML = `
   <div class="top">
-    <div class="row"><div class="date">${G.dateStr(g)} · Age ${G.age(g)}</div><div class="who">${esc(G.title(g))}${g.job ? " · " + esc(g.job.firm) : ""}</div></div>
-    <div class="row" style="margin-top:2px"><div><div class="nwlabel">Net worth</div><div class="nw">${fmt(nw)}</div></div>
-      <div style="width:44%">${spark(g.hist.slice(-60).map(h => h.nw))}<div class="delta ${dNW >= 0 ? "pos" : "neg"}" style="text-align:right">${dNW >= 0 ? "+" : ""}${fmt(dNW)} 12 mo</div></div></div>
+    ${scene(g.theme)}
+    <div class="row"><div class="avatar">${esc((g.p.name || "?").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase())}</div>
+      <div class="idblock"><div class="nm">${esc(g.p.name)} · ${G.age(g)}</div><div class="jt">${esc(G.title(g))}${g.job ? " · " + esc(g.job.firm) : ""}</div></div>
+      <div class="datepill">${MONTHS[g.month % 12].toUpperCase()} ${G.year(g)}</div></div>
+    <div class="nwwrap"><div><div class="nwlabel">Net worth</div><div class="nw">${fmt(nw)}</div><div class="delta ${dNW >= 0 ? "pos" : "neg"}">${dNW >= 0 ? "▲ +" : "▼ "}${fmt(dNW)} · 12 mo</div></div>
+      <div style="width:40%;padding-bottom:6px">${g.hist.length >= 6 ? spark(g.hist.slice(-60).map(h => h.nw)) : ""}</div></div>
+    ${ticker()}
   </div>
   <div class="pad">${({ home: homeTab, career: careerTab, money: moneyTab, life: lifeTab, world: worldTab, log: logTab })[tab]()}</div>
   <div class="nav"><div class="in">${["home", "career", "money", "life", "world", "log"].map(k => `<button class="${tab === k ? "on" : ""}" data-act="tab" data-t="${k}">${icon(k)}${k[0].toUpperCase() + k.slice(1)}${k === "home" && inboxN ? `<span class="badge">${inboxN}</span>` : ""}${k === "career" && g.offers.length ? `<span class="badge">${g.offers.length}</span>` : ""}</button>`).join("")}</div></div>
@@ -103,22 +156,20 @@ function render() {
 // ------------------------------------------------------------------ HOME
 function homeTab() {
   let h = "";
-  if (result) h += `<div class="card res"><div class="chip">Result</div><p style="margin:4px 0 12px">${esc(result)}</p><button class="btn sm" data-act="dismiss">OK</button></div>`;
+  if (result) h += `<div class="card res cat-${result.cat || "life"}"><div class="chip"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>What happened</div><h3 style="font-size:16px">${esc(result.title)}</h3><p>${esc(result.text)}</p><button class="btn" data-act="dismiss">Continue</button></div>`;
   else if (g.inbox.length) {
     const v = viewEvent(g, g.inbox[0]);
-    h += `<div class="card ev"><div class="chip">${esc(v.cat || "event")}${g.inbox.length > 1 ? ` · 1 of ${g.inbox.length}` : ""}</div><h3>${esc(v.title)}</h3><p>${esc(v.text)}</p>
-      <div class="choices">${v.choices.map(c => `<button class="choice" data-act="choose" data-i="${c.i}">${esc(c.t)}</button>`).join("")}</div></div>`;
+    const cat = v.cat || "life";
+    h += `<div class="card ev cat-${cat}"><div class="chip"><svg viewBox="0 0 24 24">${CAT_ICON[cat] || CAT_ICON.life}</svg>${esc(cat)}${g.inbox.length > 1 ? ` · 1 of ${g.inbox.length}` : ""}</div><h3>${esc(v.title)}</h3><p>${esc(v.text)}</p>
+      <div class="choices">${v.choices.map(c => `<button class="choice" data-act="choose" data-i="${c.i}"><span>${esc(c.t)}</span></button>`).join("")}</div></div>`;
   }
-  const mn = monthlyNet(g), sp = spendTotal(g);
+  const mn = monthlyNet(g), sp = g.month === 0 || !g.lastSpend ? estSpend().total : spendTotal(g);
   const flow = mn.net - sp;
   h += `<div class="grid3">
     <div class="stat"><div class="k">Cash</div><div class="v">${fmt(g.m.cash + g.m.hysa)}</div></div>
-    <div class="stat"><div class="k">Take-home</div><div class="v">${fmt(mn.net)}<span class="tiny mute">/mo</span></div></div>
+    <div class="stat"><div class="k">Take-home/mo</div><div class="v">${fmt(mn.net)}</div></div>
     <div class="stat"><div class="k">Left over</div><div class="v ${flow >= 0 ? "pos" : "neg"}">${fmt(flow)}</div></div></div>`;
-  h += `<div class="grid3" style="margin-top:8px">
-    <div class="stat"><div class="k">Health</div>${bar(g.p.health, g.p.health < 40)}</div>
-    <div class="stat"><div class="k">Stress</div>${bar(g.p.stress, g.p.stress > 70)}</div>
-    <div class="stat"><div class="k">Happiness</div>${bar(g.p.happy, g.p.happy < 35)}</div></div>`;
+  h += `<div class="rings">${ring(g.p.health, "Health", g.p.health < 40)}${ring(g.p.stress, "Stress", g.p.stress > 70)}${ring(g.p.happy, "Happy", g.p.happy < 35)}</div>`;
   if (g.job) h += `<h2>How hard you work</h2><div class="seg">${Object.entries(G.EFFORT).map(([k, e]) => `<button class="${g.life.effort === k ? "on" : ""}" data-act="effort" data-k="${k}">${e.name}</button>`).join("")}</div>
     <div class="tiny mute" style="margin-top:6px">${{ coast: "Fewer hours, slower promotions, more life.", steady: "A normal pace.", grind: "More hours, faster promotions, more stress and less health." }[g.life.effort]} About ${G.rankInfo(g).hours + G.EFFORT[g.life.effort].hours} hours a week.</div>`;
   else if (!g.p.school_) h += `<div class="card" style="margin-top:12px"><b>You don't have a job.</b><div class="small mute" style="margin:4px 0 10px">${g.offers.length ? `You have ${g.offers.length} offer${g.offers.length > 1 ? "s" : ""} waiting.` : "Apply to jobs on the Career tab. Results come back next month."}</div><button class="btn sm" data-act="tab" data-t="career">Go to Career</button></div>`;
@@ -127,7 +178,7 @@ function homeTab() {
   const recent = g.log.filter(l => l.m === g.month).slice(0, 6);
   if (recent.length) h += `<h2>This month</h2><div class="card">${recent.map(l => `<div class="logline">${esc(l.text)}</div>`).join("")}</div>`;
   const can = G.canAdvance(g) && !result;
-  h += `<button class="btn block big next" data-act="next" ${can ? "" : "disabled"}>${can ? `Next month → ${MONTHS[(g.month + 1) % 12]}` : "Decide first"}</button>`;
+  if (can) h += `<button class="btn block big next" data-act="next">Next month → ${MONTHS[(g.month + 1) % 12]} ${G.year(g) + ((g.month + 1) % 12 === 0 ? 1 : 0)}</button>`;
   return h;
 }
 
@@ -137,9 +188,10 @@ function careerTab() {
   if (g.job) {
     const c = G.career(g), j = g.job, rk = G.rankInfo(g);
     const next = c.ranks[j.rank + 1];
-    h += `<div class="card"><div class="chip">${esc(c.name)}</div><h3>${esc(rk.t)}</h3><div class="small mute">${esc(j.firm)} · ${esc(g.city)} · ${Math.floor(j.mAtFirm / 12)}y ${j.mAtFirm % 12}m at firm</div>
+    h += `<div class="card jobcard"><div class="chip"><svg viewBox="0 0 24 24">${ICONS.career}</svg>${esc(c.name)}</div><h3>${esc(rk.t)}</h3><div class="small mute">${esc(j.firm)} · ${esc(g.city)} · ${Math.floor(j.mAtFirm / 12)}y ${j.mAtFirm % 12}m at firm</div>
+      <div class="ladder">${c.ranks.map((r, i) => `<i class="${i < j.rank ? "done" : i === j.rank ? "cur" : ""}"></i>`).join("")}</div><div class="tiny mute">Rung ${j.rank + 1} of ${c.ranks.length}</div>
       <div class="hr"></div>
-      <div class="kv"><span>Base salary</span><b>${fmt(j.salary, { full: true })}</b></div>
+      <div class="nwlabel">Base salary</div><div class="salary">${fmt(j.salary, { full: true })}</div>
       ${rk.bonus[1] ? `<div class="kv"><span>Typical bonus</span><b>${rk.bonus[0]}–${rk.bonus[1]}% of base</b></div>` : ""}
       ${c.pay === "aum" ? `<div class="kv"><span>Client assets</span><b>${fmt(j.aum)} · ${j.clients} clients</b></div><div class="kv"><span>Your share of fees</span><b>~${fmt(j.aum * 0.0095 * (c.id === "ria" ? 0.85 : 0.4))}/yr</b></div>` : ""}
       ${rk.pnlShare ? `<div class="kv"><span>Capital you manage</span><b>${fmt(j.book)}</b></div><div class="kv"><span>P&L this year</span><b class="${j.ytdPnl >= 0 ? "pos" : "neg"}">${fmt(j.ytdPnl)}</b></div><div class="kv"><span>Your payout</span><b>${rk.pnlShare * 100}% of profits</b></div>` : ""}
@@ -152,7 +204,7 @@ function careerTab() {
   }
   if (g.offers.length) {
     h += `<h2>Offers</h2>`;
-    g.offers.forEach(o => { const c = CAREER_BY_ID[o.careerId]; h += `<div class="card"><div class="chip">${esc(o.src)} · expires ${MONTHS[o.expires % 12]}</div><h3>${esc(c.ranks[o.rank].t)}</h3><div class="small">${esc(c.name)} · ${esc(o.firm)} · ${esc(o.city)}</div>
+    g.offers.forEach(o => { const c = CAREER_BY_ID[o.careerId]; h += `<div class="card offer"><div class="chip">${esc(o.src)} · expires ${MONTHS[o.expires % 12]}</div><h3>${esc(c.ranks[o.rank].t)}</h3><div class="small">${esc(c.name)} · ${esc(o.firm)} · ${esc(o.city)}</div>
       <div class="kv" style="margin-top:6px"><span>Base</span><b>${c.pay === "founder" || c.pay === "commission" || (c.pay === "aum" && !o.salary) ? "No salary" : fmt(o.salary, { full: true })}</b></div>
       ${c.ranks[o.rank].bonus[1] ? `<div class="kv"><span>Bonus range</span><b>${c.ranks[o.rank].bonus[0]}–${c.ranks[o.rank].bonus[1]}%</b></div>` : ""}
       <div class="kv"><span>Hours</span><b>~${c.ranks[o.rank].hours}/wk</b></div>
@@ -171,15 +223,14 @@ function careerTab() {
   // job board
   h += `<h2>Job market</h2><div class="seg" style="margin-bottom:10px"><button class="${jobFilter === "open" ? "on" : ""}" data-act="jf" data-k="open">Open to you</button><button class="${jobFilter === "all" ? "on" : ""}" data-act="jf" data-k="all">All ${CAREERS.length} careers</button></div>`;
   const list = CAREERS.map(c => ({ c, f: G.jobFit(g, c) })).filter(x => jobFilter === "all" || x.f.p > 0).sort((a, b) => b.f.p - a.f.p);
-  h += list.map(({ c, f }) => {
+  const shown = showAllJobs ? list : list.slice(0, 12);
+  h += shown.map(({ c, f }) => {
     const rk = c.ranks[f.rank];
-    const pay = rk.base[1] ? `${fmt(rk.base[0] * g.E.wage)}–${fmt(rk.base[1] * g.E.wage)}` : c.pay === "aum" ? "Share of client fees" : c.pay === "commission" ? "Commission" : "Equity / profits";
+    const pay = rk.base[1] ? `${fmt(rk.base[0] * g.E.wage)}+` : c.pay === "aum" ? "Fees" : c.pay === "commission" ? "Commission" : "Equity";
     const applied = g.apps.some(a => a.careerId === c.id);
-    const isCur = g.job && g.job.careerId === c.id;
-    return `<div class="card"><div class="opt"><div class="l"><b>${esc(c.name)}</b> <span class="tag">${f.p > 0 ? `<span class="fit">${Math.round(f.p * 100)}%</span> odds` : "closed"}</span>
-      <div class="small">${esc(rk.t)} · ${pay}</div>${f.notes.length ? `<div class="tiny mute">${f.notes.map(esc).join(" · ")}</div>` : ""}</div>
-      <div class="flex" style="flex-direction:column;gap:6px"><button class="btn sm" data-act="apply" data-id="${c.id}" ${f.p <= 0 || applied || isCur ? "disabled" : ""}>${applied ? "Sent" : c.special ? "Start" : "Apply"}</button><button class="btn sm ghost" data-act="careerinfo" data-id="${c.id}">Info</button></div></div></div>`;
+    return `<button class="jobrow ${f.p <= 0 ? "closed" : ""}" data-act="careerinfo" data-id="${c.id}">${oddsRing(f.p)}<div class="l"><b>${esc(c.name)}</b><div class="s">${applied ? "✓ Applied · " : ""}${esc(rk.t)}${f.notes.length ? " · " + esc(f.notes[0]) : ""}</div></div><div class="pay">${pay}</div></button>`;
   }).join("");
+  if (list.length > 12) h += `<button class="btn ghost block sm" data-act="morejobs">${showAllJobs ? "Show fewer" : `Show all ${list.length}`}</button>`;
   if (g.history.length) h += `<h2>Your career so far</h2><div class="card">${g.history.slice(0, 20).map(x => `<div class="logline"><span class="d">${G.START_YEAR + Math.floor(x.start / 12)}–${G.START_YEAR + Math.floor(x.end / 12)}</span>${esc(x.title)}, ${esc(CAREER_BY_ID[x.careerId].name)} · ${esc(x.firm)} <span class="mute">(${esc(x.reason)})</span></div>`).join("")}</div>`;
   h += `<div style="margin-top:16px"><button class="btn ghost block" data-act="retire">Retire</button></div>`;
   return h;
@@ -193,7 +244,8 @@ function careerInfo(id) {
     <div class="small mute">${c.pay === "aum" ? "Pay comes from fees on the client money you manage (about 1% a year), split with your firm." : c.pay === "commission" ? "Pay is commission on what you sell." : c.pay === "pnl" ? "Pay at the top is a share of the profits you make, and you're fired if you lose too much." : c.pay === "founder" ? "You pay yourself only if the business can afford it." : "Salary plus a yearly bonus that depends on you, your firm and the economy."} ${c.cyc > 1.1 ? "Very sensitive to recessions." : c.cyc < 0.4 ? "Very stable in recessions." : ""}${c.pension ? " Comes with a pension." : ""}</div>
     ${into.length ? `<h2>Where people go next</h2>${into.map(x => `<div class="kv"><span>${esc(CAREER_BY_ID[x[1]].name)}</span><span class="tiny mute">${esc(x[3])}</span></div>`).join("")}` : ""}
     ${from.length ? `<h2>Where people come from</h2>${from.map(x => `<div class="kv"><span>${esc(CAREER_BY_ID[x[0]].name)}</span><span class="tiny mute">${esc(x[3])}</span></div>`).join("")}` : ""}
-    <button class="btn block" style="margin-top:14px" data-act="closemodal">Close</button>`;
+    ${(() => { const f = G.jobFit(g, c); const applied = g.apps.some(a => a.careerId === c.id); const cur = g.job && g.job.careerId === c.id; return cur ? "" : `<div class="card" style="margin-top:14px">${f.p > 0 ? `<div class="kv"><span>Your odds right now</span><b>${Math.round(f.p * 100)}%</b></div><div class="kv"><span>You'd start as</span><b>${esc(c.ranks[f.rank].t)}</b></div>` : ""}${f.notes.map(n => `<div class="tiny mute">• ${esc(n)}</div>`).join("")}<button class="btn block" style="margin-top:10px" data-act="apply" data-id="${c.id}" ${f.p <= 0 || applied ? "disabled" : ""}>${applied ? "Application sent" : c.special ? "Start this" : "Apply"}</button></div>`; })()}
+    <button class="btn ghost block" style="margin-top:10px" data-act="closemodal">Close</button>`;
 }
 
 // ------------------------------------------------------------------ MONEY
@@ -212,6 +264,7 @@ function moneyTab() {
     ${[["Housing", s.housing], ["Food, fun & everything else", s.lifestyle], ["Car & transport", s.car], ["Health insurance", s.healthIns], ["Kids", s.kids], ["Pets", s.pets], ["Supporting parents", s.parents], ["Charity", s.charity], ["Debt payments", s.debt], ["Advisor fee", s.advisor]].filter(x => x[1] > 1).map(([k, v]) => `<div class="r"><span>${k}</span><span class="num">-${fmt(v)}</span></div>`).join("")}
     ${g.side.filter(x => x.kind === "expense" || x.kind === "f529").map(x => `<div class="r"><span>${esc(x.name)}</span><span class="num">-${fmt(x.cost || x.contrib)}</span></div>`).join("")}
     <div class="r"><b>Left over</b><b class="num ${mn.net - spendTotal(g) >= 0 ? "pos" : "neg"}">${fmt(mn.net - spendTotal(g))}</b></div></div>
+    <button class="btn sm ghost" style="margin:4px 0 8px" data-act="budget">Adjust spending</button>
     <div class="tiny mute">Your marginal tax rate: ${Math.round(marginal() * 100)}%. Each extra dollar you earn keeps about ${100 - Math.round(marginal() * 100)} cents.</div>`;
   // invest
   h += `<h2>Invest</h2><div class="card">
@@ -353,22 +406,25 @@ const ACT = {
     toast(g.offers.length ? `${g.offers.length} job offer${g.offers.length > 1 ? "s" : ""} from campus recruiting` : "No offers yet. Time to apply.");
   },
   tab(d) { tab = d.t; modal = null; render(); window.scrollTo(0, 0); },
-  choose(d) { const r = choose(g, +d.i); result = r || null; save(); render(); },
+  choose(d) { const v = viewEvent(g, g.inbox[0]); const r = choose(g, +d.i); result = r ? { text: r, title: v.title, cat: v.cat } : null; save(); render(); },
   dismiss() { result = null; render(); },
   next() {
     if (!G.canAdvance(g)) return;
     const wasMonth = g.month;
     G.advance(g);
     if (g.themeUp) { g.themeUp = false; toast(["", "You've moved up. The view changes.", "Serious money now. Welcome to the terminal.", "The penthouse."][g.theme]); }
-    if (g.month % 12 === 0 && g.yearly.length) { const y = g.yearly[g.yearly.length - 1]; const pv = g.yearly[g.yearly.length - 2]; modal = `<div class="chip">Year in review</div><h3>${y.y}</h3><div class="card rows" style="margin-top:10px"><div class="r"><span>You earned</span><span class="num">${fmt(y.wages)}</span></div><div class="r"><span>Taxes</span><span class="num">${fmt(y.tax)} (${y.wages ? Math.round(y.tax / y.wages * 100) : 0}%)</span></div><div class="r"><span>Net worth</span><span class="num">${fmt(y.nw)}${pv ? ` <span class="${y.nw >= pv.nw ? "pos" : "neg"}">(${y.nw >= pv.nw ? "+" : ""}${fmt(y.nw - pv.nw)})</span>` : ""}</span></div><div class="r"><span>Economy</span><span>${REGIMES[y.regime].name}</span></div><div class="r"><span>Prices vs. a year ago</span><span class="num">+${g.E.inflation.toFixed(1)}%</span></div></div><button class="btn block" data-act="closemodal">Keep going</button>`; }
+    if (g.month % 12 === 0 && g.yearly.length) { const y = g.yearly[g.yearly.length - 1]; const pv = g.yearly[g.yearly.length - 2]; modal = `<div class="chip">Year in review</div><h3>${y.y} · age ${y.age}</h3><div class="nwlabel" style="margin-top:12px">Net worth</div><div class="bignum">${fmt(y.nw)}</div>${spark(g.hist.slice(-13).map(x => x.nw))}<div class="card rows" style="margin-top:10px"><div class="r"><span>You earned</span><span class="num">${fmt(y.wages)}</span></div><div class="r"><span>Taxes</span><span class="num">${fmt(y.tax)} (${y.wages ? Math.round(y.tax / y.wages * 100) : 0}%)</span></div><div class="r"><span>Net worth</span><span class="num">${fmt(y.nw)}${pv ? ` <span class="${y.nw >= pv.nw ? "pos" : "neg"}">(${y.nw >= pv.nw ? "+" : ""}${fmt(y.nw - pv.nw)})</span>` : ""}</span></div><div class="r"><span>Economy</span><span>${REGIMES[y.regime].name}</span></div><div class="r"><span>Prices vs. a year ago</span><span class="num">+${g.E.inflation.toFixed(1)}%</span></div></div><button class="btn block" data-act="closemodal">Keep going</button>`; }
     save(); render(); window.scrollTo(0, 0);
   },
   effort(d) { g.life.effort = d.k; save(); render(); },
-  accept(d) { const o = g.offers.find(x => x.id === d.id); G.acceptOffer(g, d.id); tab = "home"; save(); render(); if (o) toast(`Welcome to ${o.firm}`); },
+  accept(d) { const o = g.offers.find(x => x.id === d.id); G.acceptOffer(g, d.id); tab = "home"; budgetCheck(); save(); render(); if (o) toast(`Welcome to ${o.firm}`); },
+  quickfix(d) { if (d.k === "housing") g.life.housing = d.v; if (d.k === "lifestyle") g.life.lifestyle = d.v; if (d.k === "car") ACT.car({ k: d.v }); budgetCheck(true); save(); render(); },
   negotiate(d) { const r = G.negotiate(g, d.id); if (r) toast(r.length > 70 ? r.slice(0, 68) + "…" : r); save(); render(); },
   decline(d) { g.offers = g.offers.filter(o => o.id !== d.id); save(); render(); },
-  apply(d) { const r = G.apply(g, d.id); toast(r); save(); render(); },
+  apply(d) { const r = G.apply(g, d.id); toast(r); modal = null; save(); render(); },
   jf(d) { jobFilter = d.k; render(); },
+  budget() { budgetCheck(true); render(); },
+  morejobs() { showAllJobs = !showAllJobs; render(); },
   careerinfo(d) { modal = careerInfo(d.id); render(); },
   closemodal(d, el, ev) { if (ev && ev.target.closest("[data-stop]") && !ev.target.closest('[data-act="closemodal"]:not(.modal)')) return; modal = null; render(); },
   study(d) { const c = CREDENTIALS[d.id]; if (c.grad && g.job && !confirm(`Starting the ${c.name} means quitting your job. Continue?`)) return; const r = G.startStudy(g, d.id); toast(r); save(); render(); },
@@ -408,6 +464,30 @@ const ACT = {
   import() { const code = prompt("Paste a save code:"); if (!code) return; try { g = JSON.parse(decodeURIComponent(escape(atob(code.trim())))); save(); render(); toast("Loaded"); } catch { toast("That code didn't work"); } },
   newgame() { if (g && !g.ended && !confirm("Start a new life? This one will be overwritten.")) return; g = null; localStorage.removeItem(SAVE_KEY); setup.step = 1; render(); },
 };
+// Shows what you'd have left each month and lets you fix it before it becomes credit card debt.
+function estSpend() {
+  const ci = CITIES[g.city], cpi = g.E.cpi / 1.025, L = g.life;
+  const housing = L.housing === "own" ? (g.lastSpend?.housing || 0) : ci.rent * G.HOUSING[L.housing].mult * (L.rentLvl || 1) * cpi * (L.rel === "married" ? 1.15 : 1);
+  const life = G.LIFESTYLE[L.lifestyle].base * ci.cost * cpi * (L.rel === "married" ? 1.6 : 1);
+  const car = G.CARS[L.car].ins * cpi + (L.car === "none" ? G.CARS.none.pay * cpi : 0) + (g.m.debt.car ? g.m.debt.car.pay : 0);
+  const debt = (g.m.debt.student?.pay || 0) + (g.m.debt.mortgage?.pay || 0) + g.m.debt.other.reduce((a, o) => a + (o.defer && g.month < o.defer ? 0 : o.pay), 0);
+  const ins = (g.job ? 190 : 720) * cpi;
+  return { housing, life, car, debt, ins, total: housing + life + car + debt + ins };
+}
+function budgetCheck(force) {
+  if (!g.job) return;
+  const net = monthlyNet(g).net, sp = estSpend(), left = net - sp.total;
+  if (left >= 0 && !force) return;
+  const opt = (k, v, label, cost) => `<button class="${(k === "housing" ? g.life.housing : k === "lifestyle" ? g.life.lifestyle : g.life.car) === v ? "on" : ""}" data-act="quickfix" data-k="${k}" data-v="${v}"><div class="opt"><span>${label}</span><span class="num small">${cost}</span></div></button>`;
+  const ci = CITIES[g.city], cpi = g.E.cpi / 1.025;
+  modal = `<div class="chip">Budget check</div><h3>${left >= 0 ? "You're in the green" : "You'll run out of money"}</h3>
+    <div class="card rows" style="margin-top:10px"><div class="r"><span>Take-home pay</span><span class="num">${fmt(net)}</span></div><div class="r"><span>Housing</span><span class="num">-${fmt(sp.housing)}</span></div><div class="r"><span>Food, fun, everything</span><span class="num">-${fmt(sp.life)}</span></div><div class="r"><span>Car / transport</span><span class="num">-${fmt(sp.car)}</span></div><div class="r"><span>Loans</span><span class="num">-${fmt(sp.debt)}</span></div><div class="r"><span>Health insurance</span><span class="num">-${fmt(sp.ins)}</span></div><div class="r"><b>Each month</b><b class="num ${left >= 0 ? "pos" : "neg"}">${left >= 0 ? "+" : ""}${fmt(left)}</b></div></div>
+    <div class="tiny mute">${left < 0 ? "Whatever you can't cover goes on a credit card at 24% interest. Most people starting out live with roommates, or with their parents, to save." : "Whatever's left over is yours to save and invest."}</div>
+    <label class="lab">Housing</label><div class="pick">${g.life.housing === "own" ? "" : ["parents", "roommates", "studio", "nice"].map(k => opt("housing", k, G.HOUSING[k].name, k === "parents" ? "$0" : fmt(ci.rent * G.HOUSING[k].mult * cpi))).join("")}</div>
+    <label class="lab">Lifestyle</label><div class="pick">${["frugal", "normal", "comfy"].map(k => opt("lifestyle", k, G.LIFESTYLE[k].name, fmt(G.LIFESTYLE[k].base * ci.cost * cpi))).join("")}</div>
+    <label class="lab">Getting around</label><div class="pick">${["none", "used", "new"].map(k => opt("car", k, G.CARS[k].name, fmt((G.CARS[k].pay + G.CARS[k].ins) * cpi))).join("")}</div>
+    <button class="btn block" style="margin-top:14px" data-act="closemodal">Done</button>`;
+}
 function syncSetup() {
   const nm = document.getElementById("nm"), deg = document.getElementById("deg"), city = document.getElementById("city");
   if (nm) setup.name = nm.value; if (deg) setup.degree = deg.value; if (city) setup.city = city.value;
