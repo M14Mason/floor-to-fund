@@ -19,8 +19,8 @@ export default [
     title: "{mentor} is under investigation",
     text: "The news says {mentor} is under investigation over trades made ahead of a merger. Reporters are calling people who know them, including you.",
     choices: [
-      { t: "Publicly defend them", fx: (g, h) => { g.flags.mentorActive = 0; const guilty = h.chance(0.6); g.flags.mentorGuilty = guilty ? 1 : 0; if (guilty) { h.stat("rep", -8); return "{mentor} pleads guilty three months later. Your quote is in every article."; } h.stat("rep", 5); h.stat("network", 4); return "{mentor} is cleared. They never forget who stood by them."; } },
-      { t: "No comment, and distance yourself", fx: (g, h) => { g.flags.mentorActive = 0; return "Safe. {mentor} notices who stopped calling."; } },
+      { t: "Publicly defend them", fx: (g, h) => { g.flags.mentorActive = 0; const guilty = h.chance(0.6); g.flags.mentorGuilty = guilty ? 1 : 0; h.mark("defendedMentor", g.npc.mentor, { guilty: guilty ? 1 : 0 }); if (guilty) { h.stat("rep", -8); return "{mentor} pleads guilty three months later. Your quote is in every article."; } h.stat("rep", 5); h.stat("network", 4); return "{mentor} is cleared. They never forget who stood by them."; } },
+      { t: "No comment, and distance yourself", fx: (g, h) => { g.flags.mentorActive = 0; h.mark("abandonedMentor", g.npc.mentor); return "Safe. {mentor} notices who stopped calling."; } },
       { t: "Call {mentor} privately", fx: (g, h) => { g.flags.mentorActive = 0; h.stat("ethics", 2); return "They sound tired. \"Don't ever do anything you'd be ashamed to read about.\""; } },
     ] },
   // ---- rival arc

@@ -78,7 +78,7 @@ export default [
     title: "The screamer",
     text: "{boss} throws a stapler (near you, not at you) because a slide used the wrong font. Everyone pretends it did not happen.",
     choices: [
-      { t: "Report it to HR", fx: (g, h) => { if (h.chance(0.4)) { h.stat("rep", 2); return "HR actually acts. {boss} gets a warning and a training course. Things get slightly better."; } h.perf(-5); return "HR thanks you for raising it. Two weeks later you are mysteriously staffed on the worst projects."; } },
+      { t: "Report it to HR", fx: (g, h) => { h.mark("reportedBoss", g.npc.boss); if (h.chance(0.4)) { h.stat("rep", 2); return "HR actually acts. {boss} gets a warning and a training course. Things get slightly better."; } h.perf(-5); return "HR thanks you for raising it. Two weeks later you are mysteriously staffed on the worst projects."; } },
       { t: "Keep your head down", fx: (g, h) => { h.stat("stress", 4); return "You survive. You also learn exactly what kind of manager you never want to be."; } },
       { t: "Start looking for a new job", fx: g => { g.flags.looking = 1; return "You quietly update your resume. Headhunters notice people who are open to calls."; } },
     ] },

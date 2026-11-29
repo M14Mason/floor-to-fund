@@ -46,9 +46,9 @@ export default [
     title: "Can I borrow some money?",
     text: (c, g, h) => `${c.who} asks to borrow ${h.fmt(c.amt)} ${c.why}.`,
     choices: [
-      { t: "Lend it", fx: (g, h, c) => { h.money(-c.amt); if (h.chance(0.45)) { g.m.cash += c.amt; return "They pay you back in full. Not everyone does."; } return "You never see it again, and things are weird between you. Only lend what you're willing to give."; } },
-      { t: "Give a smaller gift instead", fx: (g, h, c) => { h.money(-c.amt * 0.2); return "A gift, not a loan. No strings, no resentment."; } },
-      { t: "Say no", fx: (g, h) => { h.stat("happy", -1); return "It's uncomfortable. It's also your money."; } },
+      { t: "Lend it", fx: (g, h, c) => { h.money(-c.amt); h.mark("lent", c.who, { amt: c.amt, why: c.why }); if (h.chance(0.45)) { g.m.cash += c.amt; return "They pay you back in full. Not everyone does."; } return "You never see it again, and things are weird between you. Only lend what you're willing to give."; } },
+      { t: "Give a smaller gift instead", fx: (g, h, c) => { h.money(-c.amt * 0.2); h.mark("gifted", c.who); return "A gift, not a loan. No strings, no resentment."; } },
+      { t: "Say no", fx: (g, h, c) => { h.stat("happy", -1); h.mark("refusedLoan", c.who, { why: c.why }); return "It's uncomfortable. It's also your money."; } },
     ] },
   { id: "m_identity_theft", cat: "money", w: 1, ctx: (g, h) => ({ amt: h.k(h.between(4000, 22000)) }),
     title: "Identity theft",

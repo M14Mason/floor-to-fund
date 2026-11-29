@@ -57,7 +57,7 @@ export default [
     title: "Downgrade {nm}?",
     text: "Your model says {nm} ({tk}) is overvalued by 30%. But your bank's investment banking team is courting {nm} for a bond deal. Your rating is \"Buy.\"",
     choices: [
-      { t: "Downgrade to Sell", fx: (g, h) => { h.stat("ethics", 4); h.stat("rep", h.chance(0.6) ? 6 : -2); g.flags.cutOff = 1; return "The stock falls 8%. The CFO stops taking your calls. The bankers are furious, and research independence rules exist exactly for this."; } },
+      { t: "Downgrade to Sell", fx: (g, h, c) => { h.mark("burnedCEO", c.nm); h.stat("ethics", 4); h.stat("rep", h.chance(0.6) ? 6 : -2); g.flags.cutOff = 1; return "The stock falls 8%. The CFO stops taking your calls. The bankers are furious, and research independence rules exist exactly for this."; } },
       { t: "Downgrade to Hold", fx: (g, h) => { h.stat("rep", 1); return "The analyst's classic compromise. Everyone reads \"Hold\" as \"Sell\" anyway."; } },
       { t: "Keep the Buy", fx: (g, h) => { h.stat("ethics", -4); if (h.chance(0.4)) { h.stat("rep", -8); return "The stock collapses on bad earnings two months later. Clients ask why you missed it."; } return "Nothing happens. This time."; } },
     ] },

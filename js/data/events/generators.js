@@ -85,7 +85,7 @@ export default [
     text: (c, g, h) => `${c.who} invites you to put ${h.fmt(c.amt)} into ${c.what}.`,
     choices: [
       { t: "Invest", fx: (g, h, c) => { h.money(-c.amt); if (h.chance(c.p)) { const back = c.amt * h.between(1.1, c.mult); h.addSide({ id: "opp" + g.month, kind: "income", name: c.what.replace(/^a |^an /, "Stake in "), income: (back - c.amt) / 48 + c.amt / 60, months: 60, vol: 0.25 }); return `It works out. ${c.lesson}`; } if (h.chance(0.4)) { h.money(c.amt * 0.4); return `It struggles. You get back ${h.fmt(c.amt * 0.4)}. ${c.lesson}`; } return `It fails and the money is gone. ${c.lesson}`; } },
-      { t: "Pass", fx: (g, h, c) => c.lesson },
+      { t: "Pass", fx: (g, h, c) => { h.mark("passedOpp", c.who, { what: c.what, amt: c.amt }); return c.lesson; } },
     ] },
   { id: "g_repair", cat: "money", w: 1.2, repeat: 20, gap: 5,
     ctx: (g, h) => { const r = h.pick(REPAIRS); return { what: r[0], cost: Math.round(r[1] * h.cpi() * (g.m.home ? 1 : 0.4)) }; }, key: c => c.what + c.cost,

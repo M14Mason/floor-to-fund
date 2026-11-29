@@ -6,10 +6,11 @@ import { CITIES, SECTORS } from "./data/world.js";
 import { REGIMES, hysaRate } from "./engine/economy.js";
 import { incomeTax } from "./engine/tax.js";
 import { fmt, pct, MONTHS, clamp } from "./engine/util.js";
+import { worldScene } from "./scene.js";
 
 const SAVE_KEY = "ftf_save_v1";
 const app = document.getElementById("app");
-let g = null, tab = "home", result = null, modal = null, jobFilter = "open", toastT = null, showAllJobs = false;
+let g = null, tab = "home", result = null, modal = null, jobFilter = "open", toastT = null, showAllJobs = false, recap = null, modalQ = [], walking = false;
 const setup = { name: "", school: 1, degree: "finance", city: "New York", step: 0 };
 
 // ------------------------------------------------------------------ persistence
@@ -84,12 +85,32 @@ function spark(vals, cls = "spark", color = "var(--acc)") {
   return `<svg class="${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".32"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>${zero}<polygon points="0,${h} ${pts} ${w},${h}" fill="url(#${gid})"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="${w}" cy="${ly}" r="3.5" fill="${color}" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function monthlyNet(g) {
-  const inc = G.annualIncome(g);
+  const inc = g.job && G.career(g).pay === "commission" ? (g.job.lastGross || 0) * 12 : g.job && ["daytrade", "creator"].includes(G.career(g).pay) ? (g.job.lastGross || 0) * 12 : G.annualIncome(g);
   const o = G.taxOpts(g);
   const t = incomeTax(inc, { ...o, pretax: g.job ? g.job.salary * g.m.k401pct : 0 }).total;
   return { gross: inc / 12, tax: t / 12, k401: g.job ? Math.min(g.job.salary * g.m.k401pct, 24500 * g.E.cpi / 1.025) / 12 : 0, net: (inc - t - (g.job ? g.job.salary * g.m.k401pct : 0)) / 12 };
 }
 const spendTotal = g => Object.values(g.lastSpend || {}).reduce((a, b) => a + (b || 0), 0);
+
+// ------------------------------------------------------------------ feedback: what changed
+function snap() { return { cash: g.m.cash + g.m.hysa, nw: G.netWorth(g), happy: g.p.happy, stress: g.p.stress, health: g.p.health, rep: g.p.rep, perf: g.job ? g.job.perf : null, net: g.p.network, w: g.ytd.withheld, pt: g.ytd.pretax, k: g.m.k401 }; }
+function diffChips(a, b) {
+  const out = [];
+  const money = (k, label) => { const d = b[k] - a[k]; if (Math.abs(d) >= 50) out.push({ t: `${d > 0 ? "+" : "−"}${fmt(Math.abs(d))} ${label}`, good: d > 0 }); };
+  const stat = (k, label, invert) => { if (a[k] == null || b[k] == null) return; const d = b[k] - a[k]; if (Math.abs(d) >= 1) out.push({ t: `${d > 0 ? "+" : "−"}${Math.round(Math.abs(d))} ${label}`, good: invert ? d < 0 : d > 0 }); };
+  money("cash", "cash"); if (Math.abs((b.nw - a.nw) - (b.cash - a.cash)) >= 500) money("nw", "net worth");
+  stat("happy", "happiness"); stat("stress", "stress", true); stat("health", "health"); stat("rep", "reputation"); stat("perf", "performance"); stat("net", "network");
+  return out;
+}
+const chipsHtml = cs => cs.length ? `<div class="chips">${cs.map((c, i) => `<span class="dchip ${c.good ? "up" : "down"}" style="animation-delay:${i * 70}ms">${esc(c.t)}</span>`).join("")}</div>` : "";
+function flowBar(f) {
+  if (!f || f.gross <= 0) return "";
+  const parts = [["Taxes", f.tax, "#c2412d"], ["Housing", f.housing, "#4a8cff"], ["Living", f.life, "#e0608a"], ["Car", f.car, "#8a5bd6"], ["Debt", f.debt, "#e08a2c"], ["Other", f.other, "#7a7f87"], ["401(k)", f.k401, "#1fa86a"], ["Saved", Math.max(0, f.saved), "#2fb37a"]].filter(p => p[1] > 1);
+  const tot = Math.max(f.gross, parts.reduce((a, p) => a + p[1], 0));
+  return `<div class="flow">${parts.map(p => `<i style="width:${(p[1] / tot * 100).toFixed(2)}%;background:${p[2]}" title="${p[0]}"></i>`).join("")}</div>
+    <div class="flowlegend">${parts.map(p => `<span><b style="background:${p[2]}"></b>${p[0]} ${fmt(p[1])}</span>`).join("")}${f.saved < 0 ? `<span class="neg"><b style="background:var(--neg)"></b>Short ${fmt(-f.saved)}</span>` : ""}</div>`;
+}
+function showNext() { if (!modal && modalQ.length) modal = modalQ.shift(); }
 
 // ------------------------------------------------------------------ start screen
 function skyline(n = 14) {
@@ -140,7 +161,6 @@ function render() {
   const dNW = nw - prev;
   app.innerHTML = `
   <div class="top">
-    ${scene(g.theme)}
     <div class="row"><div class="avatar">${esc((g.p.name || "?").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase())}</div>
       <div class="idblock"><div class="nm">${esc(g.p.name)} · ${G.age(g)}</div><div class="jt">${esc(G.title(g))}${g.job ? " · " + esc(g.job.firm) : ""}</div></div>
       <div class="datepill">${MONTHS[g.month % 12].toUpperCase()} ${G.year(g)}</div></div>
@@ -155,8 +175,15 @@ function render() {
 
 // ------------------------------------------------------------------ HOME
 function homeTab() {
-  let h = "";
-  if (result) h += `<div class="card res cat-${result.cat || "life"}"><div class="chip"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>What happened</div><h3 style="font-size:16px">${esc(result.title)}</h3><p>${esc(result.text)}</p><button class="btn" data-act="dismiss">Continue</button></div>`;
+  const c = G.career(g), rf = g.job ? g.job.rank / Math.max(1, c.ranks.length - 1) : 0;
+  const ws = worldScene(g, c, rf);
+  let h = `<div class="worldwrap ${walking ? "go" : ""}">${ws.svg}<div class="worldlabels"><span>🏠 ${esc(ws.labels[0])}</span><span>🚗 ${esc(ws.labels[1])}</span><span>🏢 ${esc(ws.labels[2])}</span></div></div>`;
+  const tr = Object.keys(g.traits || {});
+  if (tr.length) h += `<div class="traits">${tr.map(t => `<button class="trait ${G.TRAITS[t].good === false ? "bad" : G.TRAITS[t].good ? "good" : ""}" data-act="trait" data-t="${t}">${G.TRAITS[t].icon} ${esc(G.TRAITS[t].name)}</button>`).join("")}</div>`;
+  if (recap && !result && !g.inbox.length) { const f = recap.flow; h += `<div class="card recap"><div class="flex"><div class="chip" style="margin:0">${esc(recap.title)}</div><button class="x right" data-act="closerecap">×</button></div>
+    <div class="recapline"><div><span>Earned</span><b>${fmt(f.gross)}</b></div><div><span>Spent & taxed</span><b>${fmt(f.gross - f.saved - f.k401)}</b></div><div><span>${f.saved >= 0 ? "Kept" : "Short"}</span><b class="${f.saved >= 0 ? "pos" : "neg"}">${fmt(Math.abs(f.saved) + (f.saved >= 0 ? f.k401 : 0))}</b></div></div>
+    ${chipsHtml(recap.chips)}${flowBar(f)}</div>`; }
+  if (result) h += `<div class="card res cat-${result.cat || "life"}"><div class="chip"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>What happened</div><h3 style="font-size:16px">${esc(result.title)}</h3><p>${esc(result.text)}</p>${chipsHtml(result.chips || [])}<button class="btn" data-act="dismiss">Continue</button></div>`;
   else if (g.inbox.length) {
     const v = viewEvent(g, g.inbox[0]);
     const cat = v.cat || "life";
@@ -312,6 +339,7 @@ function lifeTab() {
     <div class="stat"><div class="k">Stress</div><div class="v">${Math.round(p.stress)}</div>${bar(p.stress, p.stress > 70)}</div>
     <div class="stat"><div class="k">Happiness</div><div class="v">${Math.round(p.happy)}</div>${bar(p.happy, p.happy < 35)}</div>
     <div class="stat"><div class="k">Reputation · Network</div><div class="v">${Math.round(p.rep)} · ${Math.round(p.network)}</div></div></div>`;
+  h += `<h2>Traits</h2><div class="card">${Object.keys(g.traits || {}).length ? Object.keys(g.traits).map(t => `<div class="kv"><span>${G.TRAITS[t].icon} ${esc(G.TRAITS[t].name)}</span></div><div class="tiny mute" style="margin-bottom:6px">${esc(G.TRAITS[t].desc)}</div>`).join("") : '<div class="small mute">None yet. Keep a habit for a couple of years and it becomes part of who you are: frugal or lavish living, grinding or coasting, investing, fitness, giving.</div>'}</div>`;
   h += `<h2>Skills</h2><div class="card">${Object.entries(p.skills).map(([k, v]) => `<div class="kv"><span>${k[0].toUpperCase() + k.slice(1)}</span><b>${Math.round(v)}</b></div>${bar(v)}`).join("")}</div>`;
   if (L.housing !== "own") h += `<h2>Housing</h2><div class="pick">${Object.entries(G.HOUSING).map(([k, x]) => `<button class="${L.housing === k ? "on" : ""}" data-act="housing" data-k="${k}"><div class="opt"><span>${x.name}</span><span class="num small">${k === "parents" ? "$0" : fmt(CITIES[g.city].rent * x.mult * (L.rentLvl || 1) * g.E.cpi / 1.025) + "/mo"}</span></div></button>`).join("")}</div>`;
   else h += `<h2>Housing</h2><div class="card small">You own your home in ${esc(g.m.home.city)}.</div>`;
@@ -325,6 +353,9 @@ function lifeTab() {
     ${L.pets.length ? `<div class="kv"><span>Pets</span><b>${L.pets.map(x => esc(x.name)).join(", ")}</b></div>` : ""}
     <div class="hr"></div><div class="kv"><span>Mentor</span><b>${g.flags.mentor === 1 ? esc(g.npc.mentor) : "None"}</b></div><div class="kv"><span>Rival</span><b>${g.flags.rival ? esc(g.npc.rival) : "None yet"}</b></div></div>`;
   if (g.side.length) h += `<h2>Side projects & obligations</h2><div class="card rows">${g.side.map((s, i) => `<div class="r"><span>${esc(s.name)}${["biz", "income"].includes(s.kind) ? ` <button class="btn sm ghost" style="padding:2px 8px;font-size:11px" data-act="stopside" data-i="${i}">${s.kind === "biz" ? "Sell" : "Stop"}</button>` : ""}</span><span class="num small">${s.kind === "biz" ? `+${fmt(s.income || 0)}/mo · worth ${fmt(s.value)}` : s.kind === "angel" ? `worth ${fmt(s.value)}` : s.kind === "expense" ? `-${fmt(s.cost)}/mo` : s.kind === "f529" ? `${fmt(s.value)} saved` : `+${fmt(s.income)}/mo`}</span></div>`).join("")}</div>`;
+  const MEM = { lent: m => `Lent ${m.who} ${fmt(m.amt)}`, refusedLoan: m => `Said no when ${m.who} asked for money`, gifted: m => `Gave ${m.who} a gift instead of a loan`, rivalFeud: m => `Called out ${m.who} in a meeting`, stoodUp: () => "Stood up for a junior colleague", lookedAway: () => "Looked away when it mattered", ownedMistake: () => "Owned a big mistake", protege: m => `Mentored ${m.who}`, keptFriend: m => `Made time for ${m.who}`, ghosted: m => `Kept canceling on ${m.who}`, helpedSibling: m => `Quietly helped ${m.who}`, ex: m => `Broke up with ${m.who}`, friendStartup: m => m.joined ? `Joined ${m.who}'s startup` : `Turned down ${m.who}'s startup`, passedOpp: m => `Passed on ${m.what}`, secondChance: m => `Gave ${m.who} a second chance`, busted: m => `Referred ${m.who} to enforcement`, exposed: m => `Exposed ${m.who}`, burnedCEO: m => `Downgraded ${m.who}`, defendedMentor: m => `Publicly defended ${m.who}`, abandonedMentor: m => `Distanced yourself from ${m.who}`, reportedBoss: m => `Reported ${m.who} to HR`, met: m => `Coffee with ${m.who}`, favorOwed: m => `${m.who} owes you one` };
+  const mems = (g.marks || []).slice().reverse().slice(0, 30);
+  if (mems.length) h += `<h2>Memories</h2><div class="card">${mems.map(m => `<div class="logline"><span class="d">${G.START_YEAR + Math.floor(m.m / 12)}</span>${esc((MEM[m.type] || (() => m.type))(m))}${m.done ? ' <span class="tag">came back</span>' : ""}</div>`).join("")}<div class="tiny mute" style="margin-top:6px">People remember. Some of these will come back.</div></div>`;
   h += `<h2>Side paths</h2>${G.SIDE_PATHS.map(sp => `<div class="card"><div class="opt"><div class="l"><b>${sp.name}</b><div class="tiny mute">${sp.desc}${sp.need(g) ? ` Needs ~${fmt(sp.need(g))}.` : ""}</div></div><button class="btn sm" data-act="side" data-id="${sp.id}" ${G.liquid(g) < sp.need(g) ? "disabled" : ""}>Start</button></div></div>`).join("")}`;
   if (g.m.rentals.length) h += `<div class="card"><div class="kv"><span>Rental properties</span><b>${g.m.rentals.length} · equity ${fmt(G.rentalValue(g))}</b></div><div class="kv"><span>Last month's cash flow</span><b>${fmt(g.m.rentals.reduce((a, r) => a + (r.lastNet || 0), 0))}</b></div><button class="btn sm ghost" style="margin-top:8px" data-act="sellrentals">Sell all rentals</button></div>`;
   h += `<h2>Giving</h2><div class="card"><div class="kv"><span>Monthly charity</span><b>${fmt(L.charity)}</b></div><div class="flex" style="margin-top:8px"><button class="btn sm ghost" data-act="charity" data-d="-1">Less</button><button class="btn sm ghost" data-act="charity" data-d="1">More</button></div></div>`;
@@ -410,15 +441,32 @@ const ACT = {
     toast(g.offers.length ? `${g.offers.length} job offer${g.offers.length > 1 ? "s" : ""} from campus recruiting` : "No offers yet. Time to apply.");
   },
   tab(d) { tab = d.t; modal = null; render(); window.scrollTo(0, 0); },
-  choose(d) { const v = viewEvent(g, g.inbox[0]); const r = choose(g, +d.i); result = r ? { text: r, title: v.title, cat: v.cat } : null; save(); render(); },
+  choose(d) { const v = viewEvent(g, g.inbox[0]); const a = snap(); const r = choose(g, +d.i); const ch = diffChips(a, snap()); result = r || ch.length ? { text: r || "Done.", title: v.title, cat: v.cat, chips: ch } : null; save(); render(); },
+  trait(d) { const t = G.TRAITS[d.t]; modal = `<div class="traitbig">${t.icon}</div><div class="chip">Trait</div><h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><div class="tiny mute">Earned ${MONTHS[g.traits[d.t] % 12]} ${G.START_YEAR + Math.floor(g.traits[d.t] / 12)}.</div><button class="btn block" style="margin-top:14px" data-act="closemodal">OK</button>`; render(); },
+  closerecap() { recap = null; render(); },
   dismiss() { result = null; render(); },
   next() {
-    if (!G.canAdvance(g)) return;
-    const wasMonth = g.month;
+    if (!G.canAdvance(g) || walking) return;
+    walking = true; render();
+    setTimeout(() => { walking = false; ACT.doNext(); }, 650);
+  },
+  doNext() {
+    const a = snap();
+    const ytdReset = (g.month + 1) % 12 === 0;
     G.advance(g);
+    const b = snap();
+    const s_ = g.lastSpend || {};
+    const gross = (g.job ? g.job.lastGross || 0 : 0) + (g.life.rel === "married" && g.life.partner ? g.life.partner.income / 12 : 0) + g.side.filter(x => x.kind === "income" || x.kind === "biz").reduce((t, x) => t + Math.max(0, x.income || 0), 0);
+    const tax = ytdReset ? b.w : b.w - a.w, k401 = ytdReset ? b.pt : b.pt - a.pt;
+    const extraExp = g.side.filter(x => x.kind === "expense" || x.kind === "f529").reduce((t, x) => t + (x.cost || x.contrib || 0), 0);
+    const flow = { gross, tax: Math.max(0, tax), k401: Math.max(0, k401), housing: s_.housing || 0, life: s_.lifestyle || 0, car: s_.car || 0, debt: s_.debt || 0, other: (s_.healthIns || 0) + (s_.kids || 0) + (s_.pets || 0) + (s_.parents || 0) + (s_.charity || 0) + (s_.advisor || 0) + extraExp };
+    flow.saved = gross - flow.tax - flow.k401 - flow.housing - flow.life - flow.car - flow.debt - flow.other;
+    recap = { title: `${MONTHS[(g.month + 11) % 12]} recap`, chips: diffChips(a, b), flow };
+    (g.traitPop || []).forEach(tp => { const t = G.TRAITS[tp.t]; modalQ.push(`<div class="traitbig ${tp.gained ? "pop" : ""}">${t.icon}</div><div class="chip">${tp.gained ? "New trait" : "Trait lost"}</div><h3>${esc(t.name)}</h3><p>${esc(tp.gained ? t.desc : "This habit has faded.")}</p><button class="btn block" style="margin-top:14px" data-act="closemodal">${tp.gained ? "That's me now" : "OK"}</button>`); });
+    g.traitPop = [];
     if (g.themeUp) { g.themeUp = false; toast(["", "You've moved up. The view changes.", "Serious money now. Welcome to the terminal.", "The penthouse."][g.theme]); }
-    if (g.month % 12 === 0 && g.yearly.length) { const y = g.yearly[g.yearly.length - 1]; const pv = g.yearly[g.yearly.length - 2]; modal = `<div class="chip">Year in review</div><h3>${y.y} · age ${y.age}</h3><div class="nwlabel" style="margin-top:12px">Net worth</div><div class="bignum">${fmt(y.nw)}</div>${spark(g.hist.slice(-13).map(x => x.nw))}<div class="card rows" style="margin-top:10px"><div class="r"><span>You earned</span><span class="num">${fmt(y.wages)}</span></div><div class="r"><span>Taxes</span><span class="num">${fmt(y.tax)} (${y.wages ? Math.round(y.tax / y.wages * 100) : 0}%)</span></div><div class="r"><span>Net worth</span><span class="num">${fmt(y.nw)}${pv ? ` <span class="${y.nw >= pv.nw ? "pos" : "neg"}">(${y.nw >= pv.nw ? "+" : ""}${fmt(y.nw - pv.nw)})</span>` : ""}</span></div><div class="r"><span>Economy</span><span>${REGIMES[y.regime].name}</span></div><div class="r"><span>Prices vs. a year ago</span><span class="num">+${g.E.inflation.toFixed(1)}%</span></div></div><button class="btn block" data-act="closemodal">Keep going</button>`; }
-    save(); render(); window.scrollTo(0, 0);
+    if (g.month % 12 === 0 && g.yearly.length) { const y = g.yearly[g.yearly.length - 1]; const pv = g.yearly[g.yearly.length - 2]; modal = `<div class="chip">Year in review</div><h3>${y.y} · age ${y.age}</h3><div class="nwlabel" style="margin-top:12px">Net worth</div><div class="bignum">${fmt(y.nw)}</div>${spark(g.hist.slice(-13).map(x => x.nw))}<div class="card rows" style="margin-top:10px"><div class="r"><span>You earned</span><span class="num">${fmt(y.wages)}</span></div><div class="r"><span>Taxes</span><span class="num">${fmt(y.tax)} (${y.wages ? Math.round(y.tax / y.wages * 100) : 0}%)</span></div><div class="r"><span>Net worth</span><span class="num">${fmt(y.nw)}${pv ? ` <span class="${y.nw >= pv.nw ? "pos" : "neg"}">(${y.nw >= pv.nw ? "+" : ""}${fmt(y.nw - pv.nw)})</span>` : ""}</span></div><div class="r"><span>Economy</span><span>${REGIMES[y.regime].name}</span></div><div class="r"><span>Prices vs. a year ago</span><span class="num">+${g.E.inflation.toFixed(1)}%</span></div></div><button class="btn block" data-act="closemodal">Keep going</button>`; modalQ.push(modal); modal = null; }
+    showNext(); save(); render(); window.scrollTo(0, 0);
   },
   effort(d) { g.life.effort = d.k; save(); render(); },
   accept(d) { const o = g.offers.find(x => x.id === d.id); G.acceptOffer(g, d.id); tab = "home"; budgetCheck(); save(); render(); if (o) toast(`Welcome to ${o.firm}`); },
@@ -433,7 +481,7 @@ const ACT = {
   sellrentals() { if (!confirm("Sell all rentals? Agents and closing costs take about 6%.")) return; G.sellRentals(g); save(); render(); },
   morejobs() { showAllJobs = !showAllJobs; render(); },
   careerinfo(d) { modal = careerInfo(d.id); render(); },
-  closemodal(d, el, ev) { if (ev && ev.target.closest("[data-stop]") && !ev.target.closest('[data-act="closemodal"]:not(.modal)')) return; modal = null; render(); },
+  closemodal(d, el, ev) { if (ev && ev.target.closest("[data-stop]") && !ev.target.closest('[data-act="closemodal"]:not(.modal)')) return; modal = null; showNext(); render(); },
   study(d) { const c = CREDENTIALS[d.id]; if (c.grad && g.job && !confirm(`Starting the ${c.name} means quitting your job. Continue?`)) return; const r = G.startStudy(g, d.id); toast(r); save(); render(); },
   quit() { if (confirm("Quit your job? You won't get unemployment benefits if you quit.")) { G.quitJob(g); save(); render(); } },
   retire() { if (confirm("Retire and end this life's story?")) { const r = G.retire(g); if (r !== "Retired.") toast(r); save(); render(); } },
@@ -457,7 +505,13 @@ const ACT = {
   sellhome() { if (!confirm("Sell your home? Agents and closing costs take about 6%.")) return; const r = G.sellHome(g); modal = `<div class="chip">Sold</div><p>${esc(r)}</p><button class="btn block" data-act="closemodal">OK</button>`; save(); render(); },
   refi() { const r = G.refinance(g); modal = `<div class="chip">Refinance</div><p>${esc(r)}</p><button class="btn block" data-act="closemodal">OK</button>`; save(); render(); },
   housing(d) { g.life.housing = d.k; save(); render(); },
-  lifestyle(d) { if (g.life.lifestyle !== d.k) { const order = Object.keys(G.LIFESTYLE); if (order.indexOf(d.k) > order.indexOf(g.life.lifestyle)) g.life.hedonic = 0; } g.life.lifestyle = d.k; save(); render(); },
+  lifestyle(d) {
+    if (g.life.lifestyle === d.k) return;
+    const order = Object.keys(G.LIFESTYLE), up = order.indexOf(d.k) > order.indexOf(g.life.lifestyle);
+    if (up) { g.life.hedonic = 0; g.p.happy = clamp(g.p.happy + 4, 0, 100); toast("Upgrade! It feels great. For now."); }
+    else { const pain = (g.traits && g.traits.spender ? 8 : g.traits && g.traits.saver ? 1 : 4) * (order.indexOf(g.life.lifestyle) - order.indexOf(d.k)); g.p.happy = clamp(g.p.happy - pain, 0, 100); toast(g.traits && g.traits.saver ? "Cutting back barely stings. You're used to it." : `Cutting back hurts: −${pain} happiness`); }
+    g.life.lifestyle = d.k; save(); render();
+  },
   car(d) {
     const L = g.life; if (L.car === d.k) return;
     const C = G.CARS[d.k];

@@ -4,7 +4,7 @@ export default [
     title: "Credit stolen",
     text: "You spent two weeks on an analysis. In the big meeting, {rival} presents it as their own. The senior people nod at {rival}.",
     choices: [
-      { t: "Correct the record in the meeting", fx: (g, h) => { h.stat("rep", h.chance(0.5) ? 3 : -2); g.flags.rivalWar = 1; return "Awkward silence. Some respect you for it, and {rival} is now an enemy."; } },
+      { t: "Correct the record in the meeting", fx: (g, h) => { h.mark("rivalFeud", g.npc.rival); h.stat("rep", h.chance(0.5) ? 3 : -2); g.flags.rivalWar = 1; return "Awkward silence. Some respect you for it, and {rival} is now an enemy."; } },
       { t: "Quietly email your boss the drafts with timestamps", fx: (g, h) => { h.perf(4); return "Your boss notices. Paper trails win office politics."; } },
       { t: "Let it go", fx: (g, h) => { h.stat("happy", -3); return "You let it slide. It will happen again."; } },
     ] },
@@ -12,7 +12,7 @@ export default [
     title: "You made a mistake",
     text: "You find an error in something that already went out: a wrong number, now in front of a client. Nobody else has noticed. Yet.",
     choices: [
-      { t: "Own it immediately", fx: (g, h) => { h.perf(-3); h.stat("rep", 2); h.stat("ethics", 3); return "Your boss is annoyed for a day and grateful forever. People trust the ones who flag their own mistakes."; } },
+      { t: "Own it immediately", fx: (g, h) => { h.mark("ownedMistake", g.npc.boss); h.perf(-3); h.stat("rep", 2); h.stat("ethics", 3); return "Your boss is annoyed for a day and grateful forever. People trust the ones who flag their own mistakes."; } },
       { t: "Fix it quietly and hope", fx: (g, h) => { if (h.chance(0.35)) { h.perf(-12); h.stat("rep", -5); return "The client finds it. Then they find out you knew. That part is what hurts."; } return "Nobody notices. You don't sleep well for a week."; } },
     ] },
   { id: "w_weekend_fire_drill", cat: "career", job: true, w: 2.5, repeat: 3, gap: 14, ctx: (g, h) => ({ occasion: h.pick(["your best friend's wedding", "your sister's birthday", "a long-planned camping trip", "your parents' anniversary dinner", "a concert you bought tickets to six months ago", "a first date you were excited about"]) }), key: c => c.occasion,
@@ -42,9 +42,9 @@ export default [
     title: "Something you saw",
     text: "At a work dinner, you watch a senior partner corner a junior colleague and make comments that are clearly over the line. She looks at you.",
     choices: [
-      { t: "Step in and later report it", fx: (g, h) => { h.stat("ethics", 6); if (h.chance(0.55)) { h.stat("rep", 3); return "HR investigates. The partner is gone within a month. Quietly, a lot of people thank you."; } h.perf(-6); return "HR investigates, finds it inconclusive. The partner knows it was you. Your staffing gets worse."; } },
+      { t: "Step in and later report it", fx: (g, h) => { h.mark("stoodUp", "the junior colleague"); h.stat("ethics", 6); if (h.chance(0.55)) { h.stat("rep", 3); return "HR investigates. The partner is gone within a month. Quietly, a lot of people thank you."; } h.perf(-6); return "HR investigates, finds it inconclusive. The partner knows it was you. Your staffing gets worse."; } },
       { t: "Check on her afterward, privately", fx: (g, h) => { h.stat("ethics", 2); return "She is grateful someone noticed. She decides whether to report. You promise to back her up."; } },
-      { t: "Pretend you didn't see it", fx: (g, h) => { h.stat("ethics", -6); h.stat("happy", -3); return "Nothing happens to anyone, except the person it happened to."; } },
+      { t: "Pretend you didn't see it", fx: (g, h) => { h.mark("lookedAway", "the partner"); h.stat("ethics", -6); h.stat("happy", -3); return "Nothing happens to anyone, except the person it happened to."; } },
     ] },
   { id: "w_conference_speaker", cat: "career", job: true, minAge: 28, w: 1.5, when: (g, h) => g.job.rank >= 1,
     title: "Speaking invitation",
@@ -137,7 +137,7 @@ export default [
     title: "The new kid",
     text: "{jr}, a first-year on your team, is drowning. They remind you of yourself at that age.",
     choices: [
-      { t: "Take them under your wing", fx: (g, h, c) => { h.skill("leadership", 4); h.stat("happy", 2); g.npc.protege = c.jr; return "Weekly coffee, honest feedback, cover when they screw up. Years later, they will return the favor."; } },
+      { t: "Take them under your wing", fx: (g, h, c) => { h.mark("protege", c.jr, { cid: g.job.careerId }); h.skill("leadership", 4); h.stat("happy", 2); g.npc.protege = c.jr; return "Weekly coffee, honest feedback, cover when they screw up. Years later, they will return the favor."; } },
       { t: "Not your job", fx: () => "Sink or swim is how you learned too." },
     ] },
   { id: "w_job_hopping", cat: "career", job: true, w: 1, minAge: 25, maxAge: 35, when: g => g.job.mAtFirm > 30,

@@ -4,7 +4,7 @@ export default [
     title: "Exam: {tgt}",
     text: "Examining {tgt}, you find client money mixed with the firm's own money. The CEO is charming and says it's \"a bookkeeping thing.\"",
     choices: [
-      { t: "Refer it to enforcement", fx: (g, h) => { const big = h.chance(0.35); h.perf(big ? 12 : 4); h.stat("rep", big ? 8 : 2); return big ? "It was a Ponzi scheme. Your referral stops it before more people lose their savings." : "A fine and a cleanup. Most cases are small."; } },
+      { t: "Refer it to enforcement", fx: (g, h, c) => { h.mark("busted", c.tgt); const big = h.chance(0.35); h.perf(big ? 12 : 4); h.stat("rep", big ? 8 : 2); return big ? "It was a Ponzi scheme. Your referral stops it before more people lose their savings." : "A fine and a cleanup. Most cases are small."; } },
       { t: "Issue a deficiency letter", fx: (g, h) => { h.perf(1); return "They promise to fix it. Some firms do."; } },
     ] },
   { id: "r_revolving_door", cat: "career", careers: ["regulator", "fed"], minAge: 32, w: 3, when: g => g.job.mInRank > 24,
@@ -25,7 +25,7 @@ export default [
     title: "Tip: {co}",
     text: "A whistleblower sends you documents suggesting {co} has been faking its sales numbers. Their lawyers will threaten to sue.",
     choices: [
-      { t: "Spend months verifying, then publish", fx: (g, h) => { const real = h.chance(0.7); h.stat("rep", real ? 10 : -6); h.perf(real ? 12 : -8); return real ? "The story is true. The CEO resigns. You win an award, and the stock goes to zero." : "One key document was fake. You issue a correction."; } },
+      { t: "Spend months verifying, then publish", fx: (g, h, c) => { h.mark("exposed", c.co); const real = h.chance(0.7); h.stat("rep", real ? 10 : -6); h.perf(real ? 12 : -8); return real ? "The story is true. The CEO resigns. You win an award, and the stock goes to zero." : "One key document was fake. You issue a correction."; } },
       { t: "Pass. Too risky", fx: () => "A rival paper breaks it six months later." },
     ] },
   { id: "j_media_bias", cat: "career", careers: ["journalist"], w: 1.5,
@@ -140,7 +140,7 @@ export default [
     text: "Your cash register is short $300 a week. The cameras show {emp}, your best manager, who has three kids.",
     choices: [
       { t: "Fire them", fx: (g, h) => { const b = g.side.find(s => s.kind === "biz"); if (b) b.margin -= 0.01; return "Hard and necessary. Finding a good manager takes months."; } },
-      { t: "Confront them and give a second chance", fx: (g, h) => { const b = g.side.find(s => s.kind === "biz"); if (h.chance(0.6)) { if (b) b.margin += 0.01; return "They pay it back and become your most loyal employee."; } if (b) b.margin -= 0.02; return "It keeps happening."; } },
+      { t: "Confront them and give a second chance", fx: (g, h, c) => { h.mark("secondChance", c.emp); const b = g.side.find(s => s.kind === "biz"); if (h.chance(0.6)) { if (b) b.margin += 0.01; return "They pay it back and become your most loyal employee."; } if (b) b.margin -= 0.02; return "It keeps happening."; } },
     ] },
   { id: "sb_expand", cat: "career", careers: ["smallbiz"], w: 3, when: g => g.side.some(s => s.kind === "biz") && g.job.mAtFirm > 18,
     title: "Second location",

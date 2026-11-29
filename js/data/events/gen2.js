@@ -55,7 +55,7 @@ export default [
     text: "Through a friend, you get 30 minutes with {who}, a {rk} in {cname}.",
     choices: [
       { t: "Ask what the job is really like", fx: (g, h, c) => { const car = CAREERS.find(x => x.id === c.cid); h.stat("network", 2); return `"${car.blurb}" They also say the people who do well are the ones who genuinely like the work.`; } },
-      { t: "Ask for a referral", fx: (g, h, c) => { h.stat("network", 1); g.exp[c.cid === "hf" || c.cid === "pe" ? "networking" : "networking"] = (g.exp.networking || 0) + 3; if (h.chance(0.15 + g.p.skills.sales / 400)) { g.apps.push({ careerId: c.cid, city: g.city, month: g.month }); return "They refer you internally. An application is in, and a referral is the best way into most firms."; } return "\"Let's stay in touch.\" Sometimes that means something."; } },
+      { t: "Ask for a referral", fx: (g, h, c) => { h.mark("met", c.who, { cid: c.cid, cname: c.cname }); h.stat("network", 1); g.exp[c.cid === "hf" || c.cid === "pe" ? "networking" : "networking"] = (g.exp.networking || 0) + 3; if (h.chance(0.15 + g.p.skills.sales / 400)) { g.apps.push({ careerId: c.cid, city: g.city, month: g.month }); return "They refer you internally. An application is in, and a referral is the best way into most firms."; } return "\"Let's stay in touch.\" Sometimes that means something."; } },
     ] },
   { id: "g2_market_reaction", cat: "money", w: 2.5, repeat: 30, gap: 3, when: g => Math.abs(g.E.eqLast) > 0.06 && (Object.keys(g.m.hold).length || g.m.k401 > 20000),
     ctx: g => ({ dir: g.E.eqLast > 0 ? "up" : "down", pctv: Math.abs(g.E.eqLast * 100).toFixed(1), n: g.month }), key: c => String(c.n),

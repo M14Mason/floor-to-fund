@@ -7,6 +7,8 @@ import { incomeTax, capGainsTax } from "./tax.js";
 import { fmt, clamp, MONTHS, roundTo } from "./util.js";
 import { rollEvents } from "./events.js";
 import { headlines } from "./news.js";
+import { updateTraits, traitMods, has as hasTrait, TRAITS } from "./traits.js";
+export { TRAITS, hasTrait };
 
 export const START_YEAR = 2027;
 export const HOUSING = {
@@ -68,7 +70,7 @@ export function newGame(opts) {
     life: { housing: "roommates", lifestyle: "normal", car: "used", rel: "single", partner: null, kids: [], pets: [], parents: { health: 85, support: 0 }, effort: "steady", charity: 0, hedonic: 0 },
     ytd: { wages: 0, pretax: 0, withheld: 0, gains: 0, partnerWages: 0, other: 0 },
     side: [], npc: {}, used: {}, flags: {}, counters: {}, inbox: [], log: [], news: [], hist: [], yearly: [], ended: null,
-    theme: 0, seen: {},
+    theme: 0, seen: {}, traits: {}, tc: {}, marks: [],
   };
   g.E = initEconomy(rng);
   g.npc.mentor = person(rng); g.npc.rival = person(rng); g.npc.friend = person(rng); g.npc.friend2 = person(rng);
@@ -488,6 +490,7 @@ export function advance(g) {
   jobMarketMonth(g, rng);
   if (mo === 11) yearEnd(g, rng);
   g.news = headlines(g, rng, eco);
+  updateTraits(g, log);
   rollEvents(g, rng);
   updateTheme(g);
   checkEnd(g, rng);
@@ -527,7 +530,7 @@ function workMonth(g, rng) {
   // performance: effort, fit, health, randomness, regression to 50
   const fitSkill = c.tags.map(t => g.p.skills[TAG_SKILL[t]] || 30).reduce((a, b) => a + b, 0) / c.tags.length;
   const healthPen = g.p.health < 40 ? -1.5 : 0, stressPen = g.p.stress > 85 ? -1.5 : 0;
-  j.perf = clamp(j.perf + ef.perf + (fitSkill - 45) / 40 + healthPen + stressPen + rng.normal(0, 2.2) + (50 - j.perf) * 0.04 + (g.flags.mentorActive ? 0.4 : 0), 0, 100);
+  j.perf = clamp(j.perf + ef.perf + traitMods(g).perf + (fitSkill - 45) / 40 + healthPen + stressPen + rng.normal(0, 2.2) + (50 - j.perf) * 0.04 + (g.flags.mentorActive ? 0.4 : 0), 0, 100);
 
   // pay
   let gross = 0;
@@ -814,7 +817,7 @@ function moneyMonth(g, rng) {
   const div = holdValue(g) * 0.014 / 12; m.cash += div; g.ytd.other += div;
   if (g.flags.advisor) { const fee = (holdValue(g) + m.ira) * 0.01 / 12; m.cash -= fee; g.lastSpend.advisor = fee; }
   // credit score
-  m.creditScore = clamp(Math.round(m.creditScore + (d.cc > 0 ? -2 : 1.2) + (g.flags.missed ? -40 : 0)), 300, 850);
+  m.creditScore = clamp(Math.round(m.creditScore + (d.cc > 0 ? -2 : 1.2) + traitMods(g).credit), 300, 850);
   // April: tax bill or refund for last year
   if (g.month % 12 === 3 && m.taxDue) {
     if (m.taxDue > 0) { takeCash(g, m.taxDue); log(g, "money", `Tax day. You owe ${fmt(m.taxDue)} more to the IRS for last year${m.taxNote}.`); }
@@ -826,7 +829,9 @@ function moneyMonth(g, rng) {
 function lifeMonth(g, rng) {
   const L = g.life, p = g.p;
   // happiness drivers with hedonic adaptation
-  const target = 55 + HOUSING[L.housing === "own" ? "nice" : L.housing].happy + LIFESTYLE[L.lifestyle].happy * (1 - L.hedonic) + CARS[L.car].happy
+  const tm = traitMods(g);
+  const lsH = LIFESTYLE[L.lifestyle].happy;
+  const target = 55 + tm.happy + HOUSING[L.housing === "own" ? "nice" : L.housing].happy * (L.housing === "roommates" || L.housing === "parents" ? tm.frugalPain : 1) + (lsH < 0 ? lsH * tm.frugalPain : lsH * (1 - L.hedonic) * tm.lifestyleJoy) + CARS[L.car].happy
     + (L.rel === "married" ? 6 : L.rel === "dating" ? 3 : 0) + Math.min(3, L.kids.length) * 2 + L.pets.length * 1.5
     - (p.stress - 40) / 6 + (p.health - 70) / 10 + (liquid(g) > 6 * monthlyBurn(g) ? 3 : liquid(g) < monthlyBurn(g) ? -5 : 0) - (g.m.debt.cc > 2000 ? 5 : 0);
   p.happy = clamp(p.happy + (target - p.happy) * 0.08 + rng.normal(0, 1), 0, 100);
@@ -835,14 +840,14 @@ function lifeMonth(g, rng) {
   const hours = g.job ? (p.hours || 50) : 0;
   const stressTarget = 22 + (g.job ? Math.max(0, hours - 42) * 1.1 * (p.jobStress || 1) : (g.p.school_ ? 25 : 18 + Math.min(25, (p.unemployedM || 0) * 2.5)))
     + (g.m.debt.cc > 3000 ? 8 : 0) + (g.flags.distress && g.month - g.flags.distress < 12 ? 10 : 0) + Math.min(3, L.kids.length) * 3
-    + (liquid(g) < monthlyBurn(g) ? 8 : 0) - (L.rel === "married" ? 3 : 0) + (p.studying ? 6 : 0);
+    + (liquid(g) < monthlyBurn(g) ? 8 : 0) - (L.rel === "married" ? 3 : 0) + (p.studying ? 6 : 0) + tm.stressTarget;
   p.stress = clamp(p.stress + (Math.min(97, stressTarget) - p.stress) * 0.15 + rng.normal(0, 1), 0, 100);
-  const healthTarget = 80 - Math.max(0, hours - 55) * 0.6 - Math.max(0, p.stress - 65) * 0.35 - Math.max(0, age(g) - 45) * 0.45 - (L.lifestyle === "baller" ? 4 : 0) + (g.flags.fitness ? 6 : 0);
+  const healthTarget = 80 - Math.max(0, hours - 55) * 0.6 - Math.max(0, p.stress - 65) * 0.35 - Math.max(0, age(g) - 45) * 0.45 - (L.lifestyle === "baller" ? 4 : 0) + (g.flags.fitness ? 6 : 0) + tm.healthTarget;
   p.health = clamp(p.health + (healthTarget - p.health) * 0.03 + rng.normal(0, 0.4), 0, 100);
   if (p.stress > 85) p.burnout = (p.burnout || 0) + 1; else p.burnout = Math.max(0, (p.burnout || 0) - 0.5);
   L.kids.forEach(k => k.ageM++);
   if (L.partner) {
-    L.partner.happy = clamp((L.partner.happy ?? 65) + (g.job ? -Math.max(0, rankInfo(g).hours + EFFORT[L.effort].hours - 60) / 15 : 0.2) + (p.happy - 55) / 40 + rng.normal(0, 1), 0, 100);
+    L.partner.happy = clamp((L.partner.happy ?? 65) + tm.partner + (g.job ? -Math.max(0, rankInfo(g).hours + EFFORT[L.effort].hours - 60) / 15 : 0.2) + (p.happy - 55) / 40 + rng.normal(0, 1), 0, 100);
     if (L.rel === "married" && L.partner.job) L.partner.income *= 1 + g.E.inflation / 1200 + 0.0015;
   }
   L.parents.health = clamp(L.parents.health - 0.08 - Math.max(0, age(g) - 40) * 0.006 + rng.normal(0, 0.3), 0, 100);
@@ -935,7 +940,7 @@ function jobMarketMonth(g, rng) {
   });
   g.apps = g.apps.filter(a => !done.includes(a));
   // headhunters call people who are doing well
-  const pHH = (g.job ? 0.03 + g.p.rep / 1500 + g.p.network / 2500 + (g.job.perf > 70 ? 0.03 : 0) : 0.02) + (g.flags.looking ? 0.05 : 0) - (g.flags.felon ? 0.02 : 0);
+  const pHH = (g.job ? 0.03 + g.p.rep / 1500 + g.p.network / 2500 + (g.job.perf > 70 ? 0.03 : 0) : 0.02) + (g.flags.looking ? 0.05 : 0) + traitMods(g).headhunt;
   if (rng.chance(pHH) && g.offers.length < 4) {
     const cur = g.job ? g.job.careerId : null;
     const cands = CROSSOVERS.filter(x => x[0] === cur).map(x => CAREER_BY_ID[x[1]]);
@@ -986,7 +991,7 @@ function yearEnd(g, rng) {
     const needMonths = rk.years * 12;
     const reqOk = !(c.ranks[j.rank + 1]?.req) || hasCred(g, c.ranks[j.rank + 1].req);
     if (j.rank < maxRank && j.mInRank >= needMonths - 2 && j.perf >= 48 && reqOk && c.pay !== "politics" && c.id !== "founder") {
-      const pPromo = clamp(0.32 + (j.perf - 48) / 45 + g.p.rep / 400 + (g.flags.mentorActive ? 0.1 : 0) + Math.max(0, j.mInRank - needMonths) / 60 - (j.rank >= maxRank - 1 ? 0.2 : 0), 0.05, 0.95);
+      const pPromo = clamp(0.32 + traitMods(g).promo + (j.perf - 48) / 45 + g.p.rep / 400 + (g.flags.mentorActive ? 0.1 : 0) + Math.max(0, j.mInRank - needMonths) / 60 - (j.rank >= maxRank - 1 ? 0.2 : 0), 0.05, 0.95);
       if (rng.chance(pPromo)) promote(g, rng);
       else log(g, "career", `Review: ${review}. Promotion passed over this year. "${rng.pick(["Next year is your year.", "It's a numbers thing, not a you thing.", "We need to see more leadership.", "The committee wanted one more cycle."])}"`);
     } else if (j.rank < maxRank && !reqOk && j.mInRank >= needMonths) {

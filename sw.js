@@ -1,5 +1,5 @@
 // Network-first service worker: always fresh when online, works offline after first load.
-const C = "ftf-v1";
+const C = "ftf-v3";
 self.addEventListener("install", e => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {

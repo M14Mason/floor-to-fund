@@ -55,6 +55,7 @@ export function helper(g, rng) {
     co: () => rng.pick(PRIV_A) + " " + rng.pick(PRIV_B),
     stock: () => { const s = rng.pick(Object.values(g.E.stocks).filter(x => x.alive)); return s; },
     log: (k, t) => G.log(g, k, t),
+    mark(type, who, extra = {}) { g.marks = g.marks || []; g.marks.push({ type, who, m: g.month, ...extra }); if (g.marks.length > 200) g.marks.shift(); },
     fire(reason, text) { if (g.job) { G.log(g, "career", text); G.endJob(g, reason); } },
     promote() { if (g.job) G.promote(g, rng); },
     addSide(s) { g.side.push(s); },

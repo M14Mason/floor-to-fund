@@ -171,8 +171,8 @@ export default [
     title: "Join a friend's startup?",
     text: "{friend} raised a seed round and wants you as employee #4: a 30% pay cut and 1.5% of the company.",
     choices: [
-      { t: "Join", fx: (g, h) => { g.offers.push({ id: "o_fs" + g.month, careerId: "fintech", rank: 1, city: g.city, firm: g.npc.friend.split(" ")[1] + " Labs", salary: h.r(Math.max(90000 * g.E.wage, h.salary * 0.7)), expires: g.month + 2, src: "Friend's startup" }); return "The offer is in your offers. 1.5% of a startup is a lottery ticket with a better story."; } },
-      { t: "Stay", fx: () => "You wish them luck, sincerely." },
+      { t: "Join", fx: (g, h) => { h.mark("friendStartup", g.npc.friend, { joined: 1 }); g.offers.push({ id: "o_fs" + g.month, careerId: "fintech", rank: 1, city: g.city, firm: g.npc.friend.split(" ")[1] + " Labs", salary: h.r(Math.max(90000 * g.E.wage, h.salary * 0.7)), expires: g.month + 2, src: "Friend's startup" }); return "The offer is in your offers. 1.5% of a startup is a lottery ticket with a better story."; } },
+      { t: "Stay", fx: (g, h) => { h.mark("friendStartup", g.npc.friend, { joined: 0 }); return "You wish them luck, sincerely."; } },
     ] },
   { id: "ml_pet_vet", cat: "money", w: 2, when: g => g.life.pets.length > 0, ctx: (g, h) => ({ pet: g.life.pets[0].name }),
     title: "{pet} is sick",
